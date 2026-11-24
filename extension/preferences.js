@@ -428,7 +428,7 @@ async function deleteDuplicateBookmark(button) {
     if (!latest?.url || latest.url !== bookmark.url) throw new Error('bookmark changed');
     await chrome.bookmarks.remove(bookmark.id);
     removedBookmark = { title: latest.title, url: latest.url, parentId: latest.parentId, index: latest.index };
-    undoOrder = null; clearTimeout(undoTimer);
+    undoOrder = null; undoColumns = null; clearTimeout(undoTimer);
     undoText.textContent = t('duplicate_removed'); undoToast.hidden = false;
     undoTimer = setTimeout(() => { undoToast.hidden = true; removedBookmark = null; }, 8000);
     await refreshBookmarks();

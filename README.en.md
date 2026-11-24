@@ -45,7 +45,7 @@ Nookmark is a desktop new tab extension for Chrome and Microsoft Edge that turns
 | **Context menus** | Page, link, folder and search menus with actions such as open, copy, pin, edit and move |
 | **Bookmark editing** | Change titles and URLs, or move bookmarks into folders, including empty ones; changes update the current browser's bookmarks |
 | **Duplicate check** | Compare complete URLs and show each copy's folder; confirm deletion and undo within eight seconds |
-| **Drag to reorder** | Drag card headers, see spring motion as other cards move aside, and undo a saved order |
+| **Drag to reorder** | Drag card headers and drop a card exactly where you release it; the rest of its column moves aside with spring motion, the arrangement is remembered per column count, and a change can be undone |
 | **Wallpaper & palettes** | Upload a local image or choose a solid/gradient background; adjust brightness, blur, overlay and position |
 | **Home layout** | Toggle and reorder sidebar modules, change card density, and use translucent cards |
 | **Language & themes** | Chinese / English, light / dark / system theme, and configurable clock behavior |

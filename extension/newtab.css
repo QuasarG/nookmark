@@ -428,7 +428,13 @@ body.clock-hidden .brand-clock, body.clock-hidden .brand-greet { display: none; 
   column-gap: var(--gap);
 }
 .masonry.skip-anim .card { animation: none; }
-.card.drag-lift, .card.springing { animation: none; }
+/* 入场动画只在卡片创建时播一次；播完标记为 settled，之后移动节点或让位都不再重播淡入 */
+.card.settled { animation: none; }
+
+/* ================= Arranged（用户拖动过卡片后，列位置由脚本控制） ================= */
+/* 列宽、列位置与多列布局完全一致；卡片由 newtab.js 的 placeArranged 定位 */
+.masonry.arranged { position: relative; }
+.masonry.arranged > .card { position: absolute; margin: 0; }
 
 .state-hint {
   column-span: all;
@@ -612,7 +618,6 @@ body.clock-hidden .brand-clock, body.clock-hidden .brand-greet { display: none; 
 .card-head:active { cursor: grabbing; }
 
 .card.drag-lift {
-  position: relative;
   z-index: 50;
   border-color: var(--dot);
   box-shadow: 0 16px 36px rgba(50, 40, 20, 0.25), 0 3px 10px rgba(50, 40, 20, 0.12);

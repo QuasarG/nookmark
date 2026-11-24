@@ -138,6 +138,8 @@ let otherDirect = [];      // 其他书签顶层散书签
 let urlMap = new Map();    // url -> bm
 let hiddenFolderIds = new Set();
 let folderOrder = [];
+let folderColumns = {};     // 拖动后的列分配，按列数分别保存：{ 列数: [[folderId, ...], ...] }
+let drag = null;            // 进行中的指针拖拽，见 Drag 一节
 let pinnedUrls = [];
 let clickCounts = {};      // url -> count (storage.local)
 let recentClicks = {};     // local day -> url -> count
@@ -406,24 +408,24 @@ function guardedSet(obj) {
   (async () => { try { await chrome.storage.sync.set(obj); } catch { featureNotice('storage_failed'); } })();
   setTimeout(() => Object.keys(obj).forEach(k => echoGuard.delete(k)), 600);
 }
-// 拖拽落点后按当前 DOM 顺序持久化（不触发整页重渲染）
-function persistOrderFromDOM() {
-  const ids = [...grid.querySelectorAll('.card[data-folder-id]')].map(el => el.dataset.folderId);
-  const rest = folderOrder.filter(id => !ids.includes(id));
-  folderOrder = [...ids, ...rest];
-  guardedSet({ folderOrder });
-  applyFolderOrder();
-  updateNav();
+function readFolderColumns(value) {
+  const valid = {};
+  if (value && typeof value === 'object') {
+    for (const [cap, columns] of Object.entries(value)) {
+      if (/^\d+$/.test(cap) && Array.isArray(columns) && columns.every(col => Array.isArray(col) && col.every(id => typeof id === 'string'))) valid[cap] = columns;
+    }
+  }
+  return valid;
 }
-let undoOrder = null;
+let undoOrder = null, undoColumns = null;
 let undoTimer = 0;
-function showOrderUndo(previousOrder) {
+function showOrderUndo(previous) {
   removedBookmark = null;
-  undoOrder = previousOrder;
+  undoOrder = previous.order; undoColumns = previous.columns;
   undoText.textContent = t('order_saved');
   undoToast.hidden = false;
   clearTimeout(undoTimer);
-  undoTimer = setTimeout(() => { undoToast.hidden = true; undoOrder = null; }, 8000);
+  undoTimer = setTimeout(() => { undoToast.hidden = true; undoOrder = null; undoColumns = null; }, 8000);
 }
 function togglePin(url) {
   if (!urlMap.has(url)) return;
@@ -510,6 +512,7 @@ function totalVisible() {
 }
 
 function render(skipAnim = false) {
+  if (drag?.active) cancelDrag(); // 重绘会换掉全部卡片节点，进行中的拖拽只能放弃
   applyFolderOrder();
   const q = state.query.trim().toLowerCase();
   grid.classList.toggle('search-results', !!q);
@@ -520,6 +523,7 @@ function render(skipAnim = false) {
   else if (state.view === 'duplicates') renderDuplicates();
   else if (state.view.startsWith('folder:')) renderFolder(state.view.slice(7), skipAnim);
   dragHint.hidden = state.view !== 'all' || !!q || visibleGroups().length < 2;
+  syncLayout();
   if (skipAnim) { grid.classList.add('skip-anim'); setTimeout(() => grid.classList.remove('skip-anim'), 60); }
   observeFavicons();
 }
@@ -622,7 +626,7 @@ function springShift(el, dx, dy) {
     sp = { x: dx, y: dy, s: 1, vx: 0, vy: 0, vs: 0 };
     springs.set(el, sp);
   } else { sp.x += dx; sp.y += dy; }
-  el.classList.add('springing');
+  el.classList.add('springing', 'settled'); // 接管位移：入场动画若还没播完就到此为止
   el.style.willChange = 'transform';
   el.style.transform = `translate(${sp.x}px, ${sp.y}px) scale(${sp.s})`;
   if (!springTimer) { springLast = 0; springTimer = setTimeout(springTick, FRAME_MS); }
@@ -631,7 +635,7 @@ function springFrom(el, x, y, s = 1) {
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { el.style.transform = ''; return; }
   // 以给定视觉偏移启动弹簧（拖拽松手时从指针位置弹回槽位）
   springs.set(el, { x, y, s, vx: 0, vy: 0, vs: 0 });
-  el.classList.add('springing');
+  el.classList.add('springing', 'settled'); // 接管位移：入场动画若还没播完就到此为止
   el.style.willChange = 'transform';
   el.style.transform = `translate(${x}px, ${y}px) scale(${s})`;
   if (!springTimer) { springLast = 0; springTimer = setTimeout(springTick, FRAME_MS); }
@@ -641,12 +645,322 @@ function animMove(container, mutate, excludeEl = null) {
   const els = [...container.querySelectorAll('.card')].filter(el => el !== excludeEl && !el.classList.contains('drag-lift'));
   const before = els.map(el => el.getBoundingClientRect());
   mutate();
+  if (arranged) placeArranged(); // 脚本定位时，卡片高度一变就要重排同一列里它下方的卡片
   els.forEach((el, i) => {
     const after = el.getBoundingClientRect();
     const dx = before[i].left - after.left, dy = before[i].top - after.top;
     if (dx || dy) springShift(el, dx, dy);
   });
 }
+
+// ===== Arranged layout：用户拖动过卡片后，列分配由脚本控制 =====
+// CSS 多列按自己的均衡算法决定每列放哪些卡片，表达不了"放在这一列的这个位置"：同样的 DOM 顺序，
+// 插入一张卡片后可能所有卡片都跨列重排，落点也就无从谈起。所以一旦拖动，就切换为脚本定位——
+// 列宽、列位置与多列布局完全一致——并把列分配（folderColumns）和阅读顺序（folderOrder）一起保存。
+// 列分配按列数各存一份；当前列数没有存过（窗口宽窄、密度变化）就回到多列布局，按阅读顺序排。
+let arranged = null;        // { cols: [[card, ...], ...] }：#grid 处于脚本定位状态时的列分配
+const slots = new Map();    // card -> { col, left, top, height }：布局位置，不含弹簧和拖拽位移
+let watched = [];
+const layoutObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(syncLayout) : null;
+
+// 与 CSS 多列的列几何一致：容得下的列数，以及均分后每列的宽度和间距
+function gridGeometry() {
+  const style = getComputedStyle(grid), gap = parseFloat(style.columnGap) || 0, preferred = parseFloat(style.columnWidth) || 0;
+  const width = grid.clientWidth;
+  const cap = Math.max(1, Math.floor((width + gap) / (preferred + gap)));
+  return { cap, gap, width: (width - (cap - 1) * gap) / cap };
+}
+
+function placeArranged() {
+  const geo = gridGeometry(), cards = arranged.cols.flat(), width = geo.width + 'px';
+  for (const card of cards) if (card.style.width !== width) card.style.width = width;
+  // getBoundingClientRect 给出小数高度；offsetHeight 会取整，同列下方的卡片会逐张累积偏差
+  const heights = cards.map(card => card.getBoundingClientRect().height);
+  slots.clear();
+  let tallest = 0, i = 0;
+  for (let c = 0; c < arranged.cols.length; c++) {
+    const left = c * (geo.width + geo.gap);
+    let top = 0;
+    for (const card of arranged.cols[c]) {
+      card.style.left = left + 'px';
+      card.style.top = top + 'px';
+      slots.set(card, { col: c, left, top, height: heights[i++] });
+      top += heights[i - 1] + geo.gap;
+    }
+    tallest = Math.max(tallest, top - geo.gap);
+  }
+  grid.style.height = Math.max(0, tallest) + 'px';
+}
+
+// 决定 #grid 的排布：有适用的列分配就用脚本定位，否则交给 CSS 多列。
+// 窗口宽度、密度、卡片自身高度变化都会走到这里。
+function syncLayout() {
+  if (drag?.active) {
+    if (arranged.cols.length !== gridGeometry().cap) cancelDrag(); // 列数变了，原来的落点无从谈起；还原后按下面的规则重排
+    else { placeArranged(); return; }
+  }
+  const cards = [...grid.querySelectorAll(':scope > .card')];
+  const geo = gridGeometry();
+  const applicable = state.view === 'all' && !state.query.trim() && cards.length && folderColumns[geo.cap];
+  if (!applicable) { if (arranged) leaveArranged(); else watchLayout(); return; } // 仍然要留意宽度：窗口拉回保存时的列数就得恢复
+
+  const saved = folderColumns[geo.cap], byId = new Map(cards.map(card => [card.dataset.folderId, card]));
+  const cols = Array.from({ length: geo.cap }, () => []);
+  const placed = new Set();
+  // 保存下来的各列，列内自上而下
+  saved.forEach((ids, c) => { for (const id of c < cols.length ? ids : []) { const card = byId.get(id); if (card && !placed.has(card)) { cols[c].push(card); placed.add(card); } } });
+  // 散书签卡片固定在第一列最上面
+  for (const card of cards) if (!card.dataset.folderId) { placed.add(card); cols[0].unshift(card); }
+  // 不在列分配里的卡片（新出现的、刚取消隐藏的文件夹）按阅读顺序补到当前最矮的一列
+  const loose = cards.filter(card => !placed.has(card));
+  if (!arranged) { arranged = { cols }; grid.classList.add('arranged'); }
+  arranged.cols = cols;
+  if (loose.length) {
+    placeArranged();
+    const used = cols.map(col => col.reduce((sum, card) => sum + slots.get(card).height + geo.gap, 0));
+    for (const card of loose) {
+      const col = used.indexOf(Math.min(...used));
+      cols[col].push(card);
+      used[col] += card.getBoundingClientRect().height + geo.gap;
+    }
+  }
+  placeArranged();
+  watchLayout();
+}
+
+// 首次拖动时接管：按多列布局当前的实际分列建立列分配，几何不变，看不出切换
+function adoptArrangement() {
+  if (arranged) return;
+  const geo = gridGeometry(), left = grid.getBoundingClientRect().left;
+  const cols = Array.from({ length: geo.cap }, () => []);
+  for (const card of grid.querySelectorAll(':scope > .card')) {
+    const x = card.getBoundingClientRect().left - left - (springs.get(card)?.x || 0);
+    cols[Math.min(geo.cap - 1, Math.max(0, Math.round(x / (geo.width + geo.gap))))].push(card);
+  }
+  arranged = { cols };
+  grid.classList.add('arranged');
+  placeArranged();
+  watchLayout();
+}
+
+function leaveArranged() {
+  for (const card of slots.keys()) { card.style.left = card.style.top = card.style.width = ''; }
+  slots.clear();
+  grid.style.height = '';
+  grid.classList.remove('arranged');
+  arranged = null;
+  watchLayout();
+}
+
+// 多列状态下只需留意容器宽度（列数可能变回保存时的值）；脚本定位时还要跟上卡片自身的高度变化
+function watchLayout() {
+  if (!layoutObserver) return;
+  const cards = arranged ? arranged.cols.flat() : [];
+  for (const card of watched) if (!cards.includes(card)) layoutObserver.unobserve(card);
+  layoutObserver.observe(grid);
+  for (const card of cards) layoutObserver.observe(card);
+  watched = cards;
+}
+
+// ===== Drag：按住卡片标题拖动换位，落点就是松手处 =====
+// 拖动期间 #grid 处于脚本定位状态（见 Arranged layout）。被拖卡片始终占着一个槽位：取它左上角
+// 最近的列，以及该列内离它最近的空隙（上一张卡片的下半段归下面的空隙）。槽位只取决于指针位置
+// 和各卡片的布局尺寸，与弹簧动画的进度无关，所以不会在两个位置之间来回抖动。
+function bindDrag() {
+  // 注意：不能用 elementFromPoint + pointer-events:none 的方案——
+  // pointer-events:none 会隐式释放指针捕获，真实拖拽会断流。
+  // 原生 dragstart（拖文字）会抢占事件流导致拖拽断流，拖拽中一律屏蔽
+  window.addEventListener('dragstart', (e) => { if (drag?.active) e.preventDefault(); });
+  grid.addEventListener('pointerdown', (e) => {
+    if (drag) return;
+    if (e.button !== 0) return;
+    if (e.target.closest('a, button')) return; // 药丸/按钮照常点击，不发起拖拽
+    if (state.view !== 'all' || state.query.trim() || !e.target.closest('.card-head')) return;
+    const card = e.target.closest('.card');
+    if (!card?.dataset.folderId) return;
+    if (grid.querySelectorAll('.card[data-folder-id]').length < 2) return;
+    e.preventDefault(); // 阻止文字选择/原生拖拽（链接和按钮已在前面排除，不受影响）
+    const rect = card.getBoundingClientRect();
+    drag = {
+      card, id: e.pointerId,
+      previousOrder: folderOrder.slice(), previousColumns: folderColumns,
+      startX: e.clientX, startY: e.clientY,
+      lastX: e.clientX, lastY: e.clientY,
+      grabX: e.clientX - rect.left, grabY: e.clientY - rect.top,
+      active: false, overHidden: false, frame: 0, tx: 0, ty: 0, slot: null, moved: false,
+    };
+    // grid 不会在排序时被重新挂载，指针捕获不会因移动 card 而丢失。
+    try { grid.setPointerCapture(e.pointerId); } catch {}
+    window.addEventListener('pointermove', onDragMove);
+    window.addEventListener('pointerup', onDragEnd);
+    window.addEventListener('pointercancel', onDragEnd);
+    // 窗口失焦或标签页切走后，松开按键的事件不会再送达页面，不收尾的话拖拽状态会一直卡住
+    window.addEventListener('blur', abandonDrag);
+    document.addEventListener('visibilitychange', hideAbandonsDrag);
+    window.addEventListener('scroll', queueDragFrame, { passive: true });
+  });
+}
+
+function hideAbandonsDrag() { if (document.hidden) abandonDrag(); }
+function queueDragFrame() { if (drag && !drag.frame) drag.frame = setTimeout(dragFrame, FRAME_MS); }
+
+function onDragMove(e) {
+  if (!drag || e.pointerId !== drag.id) return;
+  drag.lastX = e.clientX; drag.lastY = e.clientY;
+  if (!drag.active) {
+    if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < 6) return;
+    drag.active = true;
+    document.body.classList.add('drag-active');
+    adoptArrangement();
+    const col = arranged.cols.findIndex(list => list.includes(drag.card));
+    drag.slot = { col, index: arranged.cols[col].indexOf(drag.card) };
+    // 接管这张卡片的位移
+    springs.delete(drag.card);
+    drag.card.classList.remove('springing');
+    drag.card.classList.add('settled', 'drag-lift');
+    drag.card.style.transform = 'none';
+  }
+  drag.moved = true;
+  queueDragFrame();
+}
+
+function dragFrame() {
+  if (!drag) return;
+  drag.frame = 0;
+  const { card, lastX, lastY } = drag;
+
+  // 边缘自动滚动。只在指针移动时滚：手一停页面就停，松手处的空隙才看得清。
+  // 页面因滚动事件触发的帧只负责让卡片继续吸附指针。
+  if (drag.moved) {
+    drag.moved = false;
+    const vh = window.innerHeight;
+    if (lastY < 76) window.scrollBy(0, -14);
+    else if (lastY > vh - 76) window.scrollBy(0, 14);
+  }
+
+  // 侧栏隐藏区判定（矩形包含）
+  const sr = sidebar.getBoundingClientRect();
+  const overHidden = lastX >= sr.left && lastX <= sr.right && lastY >= sr.top && lastY <= sr.bottom && sr.width > 0;
+  drag.overHidden = overHidden;
+  sidebar.classList.toggle('drag-target', overHidden);
+
+  const box = grid.getBoundingClientRect();
+  if (!overHidden) {
+    const slot = dropSlot(lastX - drag.grabX - box.left, lastY - drag.grabY - box.top);
+    if (slot.col !== drag.slot.col || slot.index !== drag.slot.index) animMove(grid, () => moveCard(slot), card);
+  }
+
+  // 拖拽卡片直接跟随指针（槽位变了、页面滚动了都保持吸附）
+  const at = slots.get(card);
+  drag.tx = lastX - drag.grabX - box.left - at.left;
+  drag.ty = lastY - drag.grabY - box.top - at.top;
+  card.style.transform = `translate(${drag.tx}px, ${drag.ty}px)`;
+}
+
+// 卡片左上角落在 (x, y)（grid 坐标）时该插到哪个槽位
+function dropSlot(x, y) {
+  const geo = gridGeometry();
+  const col = Math.min(arranged.cols.length - 1, Math.max(0, Math.round(x / (geo.width + geo.gap))));
+  const others = arranged.cols[col].filter(card => card !== drag.card);
+  let index = 0, top = 0;
+  for (const card of others) {
+    const height = slots.get(card).height + geo.gap;
+    if (y >= top + height / 2) index++;
+    top += height;
+  }
+  // 散书签卡片固定在左上角：它在的列，第一个空隙在它下面
+  if (others[0] && !others[0].dataset.folderId) index = Math.max(index, 1);
+  return { col, index };
+}
+
+function moveCard(slot) {
+  arranged.cols[drag.slot.col].splice(drag.slot.index, 1);
+  arranged.cols[slot.col].splice(slot.index, 0, drag.card);
+  drag.slot = slot;
+  placeArranged();
+}
+
+function releaseDrag() {
+  const d = drag; drag = null;
+  window.removeEventListener('pointermove', onDragMove);
+  window.removeEventListener('pointerup', onDragEnd);
+  window.removeEventListener('pointercancel', onDragEnd);
+  window.removeEventListener('blur', abandonDrag);
+  document.removeEventListener('visibilitychange', hideAbandonsDrag);
+  window.removeEventListener('scroll', queueDragFrame);
+  clearTimeout(d.frame);
+  if (grid.hasPointerCapture(d.id)) grid.releasePointerCapture(d.id);
+  sidebar.classList.remove('drag-target');
+  document.body.classList.remove('drag-active');
+  return d;
+}
+
+// 中途放弃：顺序和列分配都不变，被拖的卡片和其他卡片从当前位置弹回原位
+// （pointercancel、窗口失焦、标签页切走）
+function abandonDrag() {
+  const d = drag;
+  if (!d) return;
+  const visual = d.active ? d.card.getBoundingClientRect() : null;
+  cancelDrag();
+  if (!visual) return;
+  animMove(grid, syncLayout, d.card);
+  const slot = d.card.getBoundingClientRect();
+  springFrom(d.card, visual.left - slot.left, visual.top - slot.top);
+}
+
+// 只收尾并还原状态，不重绘、不动画；随后应重绘或重新 syncLayout
+function cancelDrag() {
+  if (!drag) return null;
+  const d = releaseDrag();
+  d.card.classList.remove('drag-lift');
+  d.card.style.transform = '';
+  folderOrder = d.previousOrder; folderColumns = d.previousColumns;
+  return d;
+}
+
+function onDragEnd(e) {
+  if (!drag || (e.pointerId !== undefined && e.pointerId !== drag.id)) return;
+  if (drag.active && e.type === 'pointerup') {
+    drag.lastX = e.clientX; drag.lastY = e.clientY;
+    dragFrame(); // 用最终指针位置结算槽位
+  }
+  const d = drag;
+  if (d.active && e.type !== 'pointerup') { abandonDrag(); return; }
+  releaseDrag();
+  if (!d.active) return; // 未超过阈值 = 普通点击
+  const card = d.card;
+  card.classList.remove('drag-lift');
+  if (d.overHidden) { card.style.transform = ''; hideFolder(card.dataset.folderId); return; }
+  // 松手：从当前指针位置弹簧归位（带轻微回弹）
+  springFrom(card, d.tx, d.ty);
+  persistArrangement({ order: d.previousOrder, columns: d.previousColumns });
+}
+
+// 按当前列分配写出阅读顺序（列内自上而下，再下一列），连同列分配一起保存；不触发整页重渲染
+function persistArrangement(previous) {
+  const ids = [], columns = [];
+  for (const col of arranged.cols) {
+    columns.push(col.map(card => card.dataset.folderId).filter(Boolean));
+    for (const card of col) if (card.dataset.folderId) ids.push(card.dataset.folderId);
+  }
+  folderOrder = [...ids, ...folderOrder.filter(id => !ids.includes(id))];
+  folderColumns = { ...folderColumns, [arranged.cols.length]: columns }; // 只更新当前列数的这一份
+  guardedSet({ folderOrder, folderColumns });
+  applyFolderOrder();
+  updateNav();
+  // DOM 顺序与阅读顺序保持一致：切回多列布局时按它排
+  arranged.cols.flat().forEach((card, i) => {
+    if (grid.children[i] !== card) { card.classList.add('settled'); grid.insertBefore(card, grid.children[i]); }
+  });
+  if (!sameArrangement(previous, { order: folderOrder, columns: folderColumns })) showOrderUndo(previous);
+}
+
+// 阅读顺序和列分配都相同才算没变：把最后一张卡挪到别的列，阅读顺序可能不变
+function sameArrangement(a, b) {
+  return a.order.join('\0') === b.order.join('\0') && JSON.stringify(a.columns) === JSON.stringify(b.columns);
+}
+
+
 function toggleCardExpand(fid) {
   const card = grid.querySelector(`.card[data-folder-id="${CSS.escape(fid)}"]`);
   if (!card) return;
@@ -904,7 +1218,7 @@ function updateClock() {
 
 // ===== Settings / storage =====
 async function loadSettings() {
-  const keys = ['lang', 'theme', 'density', 'engine', 'searchOther', 'showClock', 'showSeconds', 'clockRoll', 'openInNewTab', 'hiddenFolderIds', 'folderOrder', 'pinnedUrls'];
+  const keys = ['lang', 'theme', 'density', 'engine', 'searchOther', 'showClock', 'showSeconds', 'clockRoll', 'openInNewTab', 'hiddenFolderIds', 'folderOrder', 'folderColumns', 'pinnedUrls'];
   const s = await chrome.storage.sync.get(keys);
   settings.lang = s.lang || 'zh';
   settings.theme = s.theme || 'light';
@@ -916,6 +1230,7 @@ async function loadSettings() {
   settings.clockRoll = s.clockRoll === true;
   settings.openInNewTab = s.openInNewTab === true;
   folderOrder = s.folderOrder || [];
+  folderColumns = readFolderColumns(s.folderColumns);
   pinnedUrls = Array.isArray(s.pinnedUrls) ? s.pinnedUrls : [];
   langSelect.value = settings.lang;
   themeSelect.value = settings.theme;
@@ -940,7 +1255,8 @@ async function loadSettings() {
 function applyLang(lang) { settings.lang = lang; document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en'; document.title = t('tab_title'); updateClock._lm = null; updateClock(); }
 function resolveTheme() { return settings.theme === 'system' ? (systemMQ.matches ? 'dark' : 'light') : settings.theme; }
 function applyTheme() { document.body.setAttribute('data-theme', resolveTheme()); applyAppearance(); }
-function applyDensity() { document.body.setAttribute('data-density', settings.density); }
+// 密度会改变列宽和列数：保存的列分配可能刚好变得适用，或者不再适用
+function applyDensity() { document.body.setAttribute('data-density', settings.density); syncLayout(); }
 function onSystemThemeChange() { if (settings.theme === 'system') applyTheme(); }
 systemMQ.addEventListener('change', onSystemThemeChange);
 
@@ -966,6 +1282,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
     if (changes.openInNewTab) { settings.openInNewTab = changes.openInNewTab.newValue; openNewTabCb.checked = settings.openInNewTab; render(true); }
     if (changes.hiddenFolderIds) { hiddenFolderIds = new Set(changes.hiddenFolderIds.newValue || []); if (!echoGuard.has('hiddenFolderIds')) render(true); }
     if (changes.folderOrder) { folderOrder = changes.folderOrder.newValue || []; if (!echoGuard.has('folderOrder')) { applyFolderOrder(); render(true); } }
+    if (changes.folderColumns) { folderColumns = readFolderColumns(changes.folderColumns.newValue); if (!echoGuard.has('folderColumns')) render(true); }
     if (changes.pinnedUrls) { pinnedUrls = changes.pinnedUrls.newValue || []; if (!echoGuard.has('pinnedUrls')) updateNav(); }
   } else if (area === 'local' && (changes.clickCounts || changes.recentClicks)) {
     // 其他窗口的点击计数同步
@@ -1183,10 +1500,11 @@ function bindEvents() {
     if (await undoRemovedBookmark()) return;
     if (!undoOrder) return;
     folderOrder = undoOrder;
-    undoOrder = null;
+    folderColumns = undoColumns;
+    undoOrder = null; undoColumns = null;
     clearTimeout(undoTimer);
     undoToast.hidden = true;
-    guardedSet({ folderOrder });
+    guardedSet({ folderOrder, folderColumns });
     render(true);
   });
 
@@ -1225,132 +1543,9 @@ function bindEvents() {
     }
   });
 
-  // ===== Pointer 拖拽：卡片实时让位（手机桌面式，多列瀑布流） =====
-  // 多列布局下 DOM 顺序 = 列序阅读顺序（列内自上而下，再下一列），
-  // 命中判定：指针最近卡片 + y 上下决定插前/插后，滞回 + 节流防抖。
-  // 注意：不能用 elementFromPoint + pointer-events:none 的方案——
-  // pointer-events:none 会隐式释放指针捕获，真实拖拽会断流。
-  let drag = null;
-  // 原生 dragstart（拖 favicon/文字）会抢占事件流导致拖拽断流，拖拽中一律屏蔽
-  window.addEventListener('dragstart', (e) => { if (drag?.active) e.preventDefault(); });
-  grid.addEventListener('pointerdown', (e) => {
-    if (drag) return;
-    if (e.button !== 0) return;
-    if (e.target.closest('a, button')) return; // 药丸/按钮照常点击，不发起拖拽
-    if (state.view !== 'all' || state.query.trim() || !e.target.closest('.card-head')) return;
-    const card = e.target.closest('.card');
-    if (!card?.dataset.folderId) return;
-    if (grid.querySelectorAll('.card[data-folder-id]').length < 2) return;
-    e.preventDefault(); // 阻止文字选择/原生拖拽（链接和按钮已在前面排除，不受影响）
-    const rect = card.getBoundingClientRect();
-    drag = {
-      card, id: e.pointerId,
-      previousOrder: folderOrder.slice(),
-      startX: e.clientX, startY: e.clientY,
-      lastX: e.clientX, lastY: e.clientY,
-      grabX: e.clientX - rect.left, grabY: e.clientY - rect.top,
-      active: false, overHidden: false, frame: 0, lastMut: 0, tx: 0, ty: 0,
-    };
-    // grid 不会在排序时被重新挂载，指针捕获不会因移动 card 而丢失。
-    try { grid.setPointerCapture(e.pointerId); } catch {}
-    window.addEventListener('pointermove', onDragMove);
-    window.addEventListener('pointerup', onDragEnd);
-    window.addEventListener('pointercancel', onDragEnd);
-  });
-
-  function onDragMove(e) {
-    if (!drag || e.pointerId !== drag.id) return;
-    drag.lastX = e.clientX; drag.lastY = e.clientY;
-    if (!drag.active) {
-      if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < 6) return;
-      drag.active = true;
-      document.body.classList.add('drag-active');
-      springs.delete(drag.card);
-      drag.card.classList.remove('springing');
-      drag.card.style.transform = 'none';
-      drag.card.classList.add('drag-lift');
-    }
-    if (!drag.frame) drag.frame = setTimeout(dragFrame, FRAME_MS);
-  }
-
-  function dragFrame() {
-    if (!drag) return;
-    drag.frame = 0;
-    const { card, lastX, lastY } = drag;
-
-    // 边缘自动滚动
-    const vh = window.innerHeight;
-    if (lastY < 76) window.scrollBy(0, -14);
-    else if (lastY > vh - 76) window.scrollBy(0, 14);
-
-    // 侧栏隐藏区判定（矩形包含）
-    const sr = sidebar.getBoundingClientRect();
-    const overHidden = lastX >= sr.left && lastX <= sr.right && lastY >= sr.top && lastY <= sr.bottom && sr.width > 0;
-    drag.overHidden = overHidden;
-    sidebar.classList.toggle('drag-target', overHidden);
-
-    if (!overHidden && performance.now() - drag.lastMut > 90) {
-      // 目标：全平面最近卡片中心（列序布局下阅读顺序与 DOM 顺序一致）
-      const cards = [...grid.querySelectorAll('.card[data-folder-id]')].filter(c => c !== card);
-      let target = null, bestD = Infinity;
-      for (const c of cards) {
-        const r = c.getBoundingClientRect();
-        const dx = lastX - (r.left + r.width / 2), dy = lastY - (r.top + r.height / 2);
-        const d = dx * dx + dy * dy;
-        if (d < bestD) { bestD = d; target = c; }
-      }
-      if (target) {
-        const r = target.getBoundingClientRect();
-        const cy = r.top + r.height / 2;
-        const before = lastY < cy;
-        // 滞回：已在目标一侧且指针距中线 < 20px 时保持不动，防止边界抖动
-        const alreadyAfter = card.previousElementSibling === target;
-        const alreadyBefore = card.nextElementSibling === target;
-        const hold = (alreadyAfter && before && cy - lastY < 20) ||
-                     (alreadyBefore && !before && lastY - cy < 20);
-        const neighbor = before ? target.previousElementSibling : target.nextElementSibling;
-        if (!hold && neighbor !== card) {
-          animMove(grid, () => {
-            grid.insertBefore(card, before ? target : target.nextSibling);
-          }, card);
-          drag.lastMut = performance.now();
-        }
-      }
-    }
-
-    // 拖拽卡片直接跟随指针（补偿 DOM 移动带来的布局位移，滚动时保持吸附）
-    card.style.transform = 'none';
-    const rect = card.getBoundingClientRect();
-    const tx = lastX - drag.grabX - rect.left;
-    const ty = lastY - drag.grabY - rect.top;
-    drag.tx = tx; drag.ty = ty;
-    card.style.transform = `translate(${tx}px, ${ty}px)`;
-  }
-
-  function onDragEnd(e) {
-    if (!drag || e.pointerId !== drag.id) return;
-    if (drag.active && e.type === 'pointerup') {
-      drag.lastX = e.clientX; drag.lastY = e.clientY;
-      dragFrame();
-    }
-    const d = drag; drag = null;
-    window.removeEventListener('pointermove', onDragMove);
-    window.removeEventListener('pointerup', onDragEnd);
-    window.removeEventListener('pointercancel', onDragEnd);
-    clearTimeout(d.frame);
-    if (grid.hasPointerCapture(d.id)) grid.releasePointerCapture(d.id);
-    sidebar.classList.remove('drag-target');
-    document.body.classList.remove('drag-active');
-    if (!d.active) return; // 未超过阈值 = 普通点击
-    const card = d.card;
-    card.classList.remove('drag-lift');
-    if (e.type === 'pointercancel') { card.style.transform = ''; folderOrder = d.previousOrder; render(true); return; }
-    if (d.overHidden) { card.style.transform = ''; hideFolder(card.dataset.folderId); return; }
-    // 松手：从当前指针位置弹簧归位（带轻微回弹）
-    springFrom(card, d.tx, d.ty);
-    persistOrderFromDOM();
-    if (d.previousOrder.join('\0') !== folderOrder.join('\0')) showOrderUndo(d.previousOrder);
-  }
+  // 卡片拖动排序。入场动画播完即固定（.settled），之后让位、换位都不会重播淡入
+  grid.addEventListener('animationend', (e) => { if (e.animationName === 'fadeUp' && e.target.classList.contains('card')) e.target.classList.add('settled'); });
+  bindDrag();
 
   // 搜索
   searchEl.addEventListener('input', () => {
