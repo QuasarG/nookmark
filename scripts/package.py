@@ -1,6 +1,7 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile, ZIP_DEFLATED
+import json
 import os
 import shutil
 import struct
@@ -10,6 +11,13 @@ root = Path(__file__).resolve().parent.parent
 chrome_binary = os.environ.get('CHROME_BIN') or shutil.which('google-chrome-stable') or shutil.which('google-chrome') or shutil.which('chromium')
 if not chrome_binary:
     raise SystemExit('找不到 Chrome，请通过 CHROME_BIN 指定可执行文件。')
+esbuild = shutil.which('esbuild')
+if not esbuild:
+    local = root / 'node_modules' / '.bin' / 'esbuild'
+    if local.exists():
+        esbuild = str(local)
+if not esbuild:
+    raise SystemExit('找不到 esbuild，请先执行 npm install。')
 
 files = [root / name for name in ['LICENSE', 'docs/THIRD_PARTY_NOTICES.md', 'manifest.json']]
 files += [path for path in sorted((root / 'extension').rglob('*')) if path.is_file()]
@@ -20,6 +28,24 @@ key_directory.mkdir(mode=0o700, exist_ok=True)
 key_directory.chmod(0o700)
 key = key_directory / 'nookmark.pem'
 
+
+def minify(stage):
+    # 压缩仅发生在暂存目录内，源码保持原样；顶层标识符不被重命名，跨文件全局名不受影响
+    before = after = 0
+    for target in sorted((stage / 'extension').iterdir()):
+        if target.suffix not in ('.js', '.css'):
+            continue
+        before += target.stat().st_size
+        command = [esbuild, str(target), '--minify', '--allow-overwrite', '--outfile=' + str(target)]
+        result = subprocess.run(command, capture_output=True, text=True, timeout=60)
+        if result.returncode:
+            raise SystemExit('压缩 ' + target.name + ' 失败：' + result.stderr[-2000:])
+        after += target.stat().st_size
+    manifest = stage / 'manifest.json'
+    manifest.write_text(json.dumps(json.loads(manifest.read_text(encoding='utf-8')), separators=(',', ':')), encoding='utf-8')
+    return before, after
+
+
 with TemporaryDirectory(prefix='nookmark-package-') as temporary:
     stage = Path(temporary) / 'nookmark'
     stage.mkdir()
@@ -27,6 +53,7 @@ with TemporaryDirectory(prefix='nookmark-package-') as temporary:
         destination = stage / source.relative_to(root)
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, destination)
+    raw_size, minified_size = minify(stage)
     command = [chrome_binary, '--headless', '--no-sandbox', '--no-message-box', '--disable-gpu', '--user-data-dir=' + str(Path(temporary) / 'profile'), '--pack-extension=' + str(stage)]
     if key.exists():
         command.append('--pack-extension-key=' + str(key))
@@ -47,8 +74,11 @@ with TemporaryDirectory(prefix='nookmark-package-') as temporary:
     key.chmod(0o600)
     shutil.copyfile(package, output / 'nookmark.crx')
 
-with ZipFile(output / 'nookmark.zip', 'w', ZIP_DEFLATED) as package:
-    for source in files:
-        package.write(source, source.relative_to(root))
+    with ZipFile(output / 'nookmark.zip', 'w', ZIP_DEFLATED) as package:
+        for source in sorted(stage.rglob('*')):
+            if source.is_file():
+                package.write(source, source.relative_to(stage))
+
 print('已生成 dist/nookmark.crx 和 dist/nookmark.zip，包含 ' + str(len(files)) + ' 个扩展文件。')
+print('脚本与样式已压缩：' + format(raw_size) + ' -> ' + format(minified_size) + ' 字节。')
 print('签名密钥保存在 .extension-signing/nookmark.pem；已排除在 Git 和安装包之外。')

@@ -1,0 +1,8 @@
+{
+  "name": "nookmark",
+  "private": true,
+  "description": "Build tooling for the Nookmark extension package.",
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}
