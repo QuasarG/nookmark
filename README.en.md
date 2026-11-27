@@ -45,7 +45,8 @@ Nookmark is a desktop new tab extension for Chrome and Microsoft Edge that turns
 | **Context menus** | Page, link, folder and search menus with actions such as open, copy, pin, edit and move |
 | **Bookmark editing** | Change titles and URLs, or move bookmarks into folders, including empty ones; changes update the current browser's bookmarks |
 | **Duplicate check** | Compare complete URLs and show each copy's folder; confirm deletion and undo within eight seconds |
-| **Drag to reorder** | Drag card headers and drop a card exactly where you release it; the rest of its column moves aside with spring motion, the arrangement is remembered per column count, and a change can be undone |
+| **Automatic layout** | Columns are balanced by the cards' real heights, so none ends up much longer or leaves a gap; every window width gets its own deal, which is redone when bookmarks change |
+| **Drag to reorder** | Drag card headers and drop a card exactly where you release it; the rest of its column moves aside with spring motion; an arrangement you dragged is remembered per column count and can be undone |
 | **Wallpaper & palettes** | Upload a local image or choose a solid/gradient background; adjust brightness, blur, overlay and position |
 | **Home layout** | Toggle and reorder sidebar modules, change card density, and use translucent cards |
 | **Language & themes** | Chinese / English, light / dark / system theme, and configurable clock behavior |
@@ -164,7 +165,7 @@ To use an existing Chrome installation instead of downloading a test browser:
 CHROME_BIN=/path/to/chrome node --test tests/browser.cjs
 ```
 
-Tests cover engine icons, wallpaper and module persistence, expanded sections, bookmark editing and moves, duplicate deletion and undo, narrow layouts and dragging. They use isolated browser profiles and demo bookmarks.
+Tests cover engine icons, wallpaper and module persistence, expanded sections, bookmark editing and moves, duplicate deletion and undo, narrow layouts, dragging and the automatic layout. They use isolated browser profiles and demo bookmarks.
 
 ### Package CRX / ZIP
 

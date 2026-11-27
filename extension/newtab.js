@@ -653,15 +653,14 @@ function animMove(container, mutate, excludeEl = null) {
   });
 }
 
-// ===== Arranged layout：用户拖动过卡片后，列分配由脚本控制 =====
-// CSS 多列按自己的均衡算法决定每列放哪些卡片，表达不了"放在这一列的这个位置"：同样的 DOM 顺序，
-// 插入一张卡片后可能所有卡片都跨列重排，落点也就无从谈起。所以一旦拖动，就切换为脚本定位——
-// 列宽、列位置与多列布局完全一致——并把列分配（folderColumns）和阅读顺序（folderOrder）一起保存。
-// 列分配按列数各存一份；当前列数没有存过（窗口宽窄、密度变化）就回到多列布局，按阅读顺序排。
-let arranged = null;        // { cols: [[card, ...], ...] }：#grid 处于脚本定位状态时的列分配
+// ===== Arranged layout：卡片由脚本定位 =====
+// "全部内容"视图不再交给 CSS 多列：多列只能按顺序一列排满再排下一列，遇到高低不一的卡片就会留下一列很长、
+// 另一列大片空白。现在每次重绘都按各卡片的实际高度自动均衡（见 balanceColumns），列宽、列位置与多列布局一致。
+// 用户拖过卡片后，这个列数下的排列改为手动：列分配（folderColumns）和顺序（folderOrder）一起保存，按列数各存一份。
+let arranged = null;        // { cols: [[card, ...], ...], auto: 是否为自动排布 }：#grid 处于脚本定位状态时的列分配
 const slots = new Map();    // card -> { col, left, top, height }：布局位置，不含弹簧和拖拽位移
-let watched = [];
-const layoutObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(syncLayout) : null;
+let watched = [], watchedWidth = 0;
+const layoutObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(onLayoutResize) : null;
 
 // 与 CSS 多列的列几何一致：容得下的列数，以及均分后每列的宽度和间距
 function gridGeometry() {
@@ -692,8 +691,90 @@ function placeArranged() {
   grid.style.height = Math.max(0, tallest) + 'px';
 }
 
-// 决定 #grid 的排布：有适用的列分配就用脚本定位，否则交给 CSS 多列。
-// 窗口宽度、密度、卡片自身高度变化都会走到这里。
+// 自动均衡：把卡片分到 count 列，先让最高的一列尽量矮（页面最短、空白总面积最小），再让各列尽量一样高。
+// 高的先放进当前最矮的一列，然后反复尝试"一张换列""两张对调"，有改进就接受；换若干个随机起点取最好的结果。
+// 随机数用固定种子，同样的卡片每次得到同样的排布。pinned 里的卡片固定在第 0 列（散书签卡片）。
+// 返回每列的卡片下标：列内按下标升序，各列按自己的第一张卡片从左到右。
+function balanceColumns(heights, count, gap, pinned = [], seed = 1) {
+  const total = heights.length;
+  if (!total || count < 1) return [];
+  if (total <= count) return heights.map((_, index) => [index]); // 一列放得下一张：就是原顺序从左到右
+  // 以 0.1px 为单位做整数运算，浮点误差不会影响比较
+  const size = heights.map(height => Math.round(height * 10)), space = Math.round(gap * 10);
+  const free = [...Array(total).keys()].filter(index => !pinned.includes(index));
+  let state = seed >>> 0;
+  const random = () => (state = (state * 1664525 + 1013904223) >>> 0) / 4294967296;
+  let bestKey = null, bestColumns = null;
+  const attempt = order => {
+    const columns = Array.from({ length: count }, () => []), where = Array(total).fill(-1), sum = Array(count).fill(0);
+    const height = c => columns[c].length ? sum[c] + space * (columns[c].length - 1) : 0;
+    // [最高的一列, 各列高度的平方和]：先比前者，相同再比后者
+    const key = () => {
+      let tallest = 0, squares = 0;
+      for (let c = 0; c < count; c++) { const h = height(c); if (h > tallest) tallest = h; squares += h * h; }
+      return [tallest, squares];
+    };
+    const better = (a, b) => a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);
+    const place = (card, c) => { columns[c].push(card); where[card] = c; sum[c] += size[card]; };
+    const take = card => { const c = where[card]; columns[c].splice(columns[c].indexOf(card), 1); sum[c] -= size[card]; };
+    for (const card of pinned) place(card, 0);
+    for (const card of order) {
+      let choice = 0, choiceKey = null;
+      for (let c = 0; c < count; c++) { place(card, c); const k = key(); take(card); if (!choiceKey || better(k, choiceKey)) { choiceKey = k; choice = c; } }
+      place(card, choice);
+    }
+    let current = key(), improved = true;
+    while (improved) {
+      improved = false;
+      for (const card of free) {
+        const from = where[card];
+        for (let to = 0; to < count; to++) {
+          if (to === from) continue;
+          take(card); place(card, to);
+          const k = key();
+          if (better(k, current)) { current = k; improved = true; break; }
+          take(card); place(card, from);
+        }
+      }
+      for (let a = 0; a < free.length; a++) for (let b = a + 1; b < free.length; b++) {
+        const i = free[a], j = free[b], ci = where[i], cj = where[j];
+        if (ci === cj) continue;
+        take(i); take(j); place(j, ci); place(i, cj);
+        const k = key();
+        if (better(k, current)) { current = k; improved = true; }
+        else { take(i); take(j); place(j, cj); place(i, ci); }
+      }
+    }
+    const k = key();
+    if (!bestKey || better(k, bestKey)) { bestKey = k; bestColumns = columns.map(column => column.slice()); }
+  };
+  attempt(free.slice().sort((a, b) => size[b] - size[a] || a - b));
+  // 卡片越多每次尝试越费时，起点数相应递减
+  const restarts = free.length <= 14 ? 60 : free.length <= 30 ? 20 : free.length <= 50 ? 8 : 4;
+  for (let round = 0; round < restarts; round++) {
+    const order = free.slice();
+    for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+    attempt(order);
+  }
+  return bestColumns.map(column => column.sort((a, b) => a - b)).sort((a, b) => a[0] - b[0]);
+}
+
+// 量取各卡片在当前列宽下的高度，算出一组均衡的列。散书签卡片固定在第一列最上面。
+function balancedColumns() {
+  const geo = gridGeometry(), cards = [...grid.querySelectorAll(':scope > .card')], width = geo.width + 'px';
+  for (const card of cards) if (card.style.width !== width) card.style.width = width;
+  const heights = cards.map(card => card.getBoundingClientRect().height);
+  // 种子由内容决定：同样的卡片每次得到同样的排布
+  const seed = heights.reduce((sum, height) => sum + Math.round(height * 10), 0) + cards.length * 7919;
+  const pinned = cards[0] && !cards[0].dataset.folderId ? [0] : [];
+  const columns = balanceColumns(heights, Math.min(geo.cap, cards.length), geo.gap, pinned, seed).map(column => column.map(index => cards[index]));
+  // 卡片不够时后面留空列：排列的列数始终等于窗口容得下的列数，和手动排列一致，拖动时才能据此判断列数是否真的变了
+  while (columns.length < geo.cap) columns.push([]);
+  return columns;
+}
+
+// 决定 #grid 的排布。"全部内容"视图里的卡片一律由脚本定位：这个列数下手动拖过，就用保存下来的列分配；
+// 否则按实际高度自动均衡。其他视图留给 CSS 多列。每次重绘、切换密度都会走到这里。
 function syncLayout() {
   if (drag?.active) {
     if (arranged.cols.length !== gridGeometry().cap) cancelDrag(); // 列数变了，原来的落点无从谈起；还原后按下面的规则重排
@@ -701,10 +782,14 @@ function syncLayout() {
   }
   const cards = [...grid.querySelectorAll(':scope > .card')];
   const geo = gridGeometry();
-  const applicable = state.view === 'all' && !state.query.trim() && cards.length && folderColumns[geo.cap];
-  if (!applicable) { if (arranged) leaveArranged(); else watchLayout(); return; } // 仍然要留意宽度：窗口拉回保存时的列数就得恢复
+  const showCards = state.view === 'all' && !state.query.trim() && cards.length;
+  if (!showCards) { if (arranged) leaveArranged(); else watchLayout(); return; }
+  if (!arranged) { grid.classList.add('arranged'); arranged = { cols: [], auto: false }; }
+  const saved = folderColumns[geo.cap];
+  if (!saved) { arranged.cols = balancedColumns(); arranged.auto = true; placeArranged(); watchLayout(); return; }
+  arranged.auto = false;
 
-  const saved = folderColumns[geo.cap], byId = new Map(cards.map(card => [card.dataset.folderId, card]));
+  const byId = new Map(cards.map(card => [card.dataset.folderId, card]));
   const cols = Array.from({ length: geo.cap }, () => []);
   const placed = new Set();
   // 保存下来的各列，列内自上而下
@@ -713,7 +798,6 @@ function syncLayout() {
   for (const card of cards) if (!card.dataset.folderId) { placed.add(card); cols[0].unshift(card); }
   // 不在列分配里的卡片（新出现的、刚取消隐藏的文件夹）按阅读顺序补到当前最矮的一列
   const loose = cards.filter(card => !placed.has(card));
-  if (!arranged) { arranged = { cols }; grid.classList.add('arranged'); }
   arranged.cols = cols;
   if (loose.length) {
     placeArranged();
@@ -728,19 +812,36 @@ function syncLayout() {
   watchLayout();
 }
 
-// 首次拖动时接管：按多列布局当前的实际分列建立列分配，几何不变，看不出切换
-function adoptArrangement() {
-  if (arranged) return;
-  const geo = gridGeometry(), left = grid.getBoundingClientRect().left;
-  const cols = Array.from({ length: geo.cap }, () => []);
-  for (const card of grid.querySelectorAll(':scope > .card')) {
-    const x = card.getBoundingClientRect().left - left - (springs.get(card)?.x || 0);
-    cols[Math.min(geo.cap - 1, Math.max(0, Math.round(x / (geo.width + geo.gap))))].push(card);
+// 自动排布下按当前高度重新分配各列
+function rebalance(animate) {
+  if (!arranged?.auto || drag?.active) return;
+  const cols = balancedColumns();
+  if (cols.length !== arranged.cols.length) { syncLayout(); return; } // 列数变了：连带手动排列的判断一起重来
+  const unchanged = cols.every((col, c) => col.length === arranged.cols[c].length && col.every((card, i) => card === arranged.cols[c][i]));
+  if (unchanged) return;
+  if (!animate) { arranged.cols = cols; placeArranged(); return; }
+  animMove(grid, () => { arranged.cols = cols; });
+}
+
+let balanceTimer = 0;
+// 拖动窗口的过程中只跟着变列宽，停手 200ms 后再重新均衡（带过渡）
+function scheduleBalance() {
+  clearTimeout(balanceTimer);
+  balanceTimer = setTimeout(() => { balanceTimer = 0; rebalance(true); }, 200);
+}
+
+// ResizeObserver 回调。卡片高度变了只需重新定位；容器宽度变了才值得重新分配。
+function onLayoutResize(entries) {
+  if (drag?.active) {
+    if (arranged.cols.length !== gridGeometry().cap) { cancelDrag(); syncLayout(); return; } // 列数变了，原来的落点无从谈起
+    placeArranged();
+    return;
   }
-  arranged = { cols };
-  grid.classList.add('arranged');
+  if (!arranged?.auto) { syncLayout(); return; } // 手动排过的，或还没接管：按保存的列分配重新定位
+  if (arranged.cols.length !== gridGeometry().cap) { syncLayout(); return; } // 列数变了：立刻重排
   placeArranged();
-  watchLayout();
+  const box = entries.find(entry => entry.target === grid)?.contentRect;
+  if (box && Math.abs(box.width - watchedWidth) > 0.5) { watchedWidth = box.width; scheduleBalance(); }
 }
 
 function leaveArranged() {
@@ -752,11 +853,12 @@ function leaveArranged() {
   watchLayout();
 }
 
-// 多列状态下只需留意容器宽度（列数可能变回保存时的值）；脚本定位时还要跟上卡片自身的高度变化
+// 留意容器宽度（窗口缩放后要重新均衡）和卡片自身的高度变化（同一列下方的卡片要跟着移）
 function watchLayout() {
   if (!layoutObserver) return;
   const cards = arranged ? arranged.cols.flat() : [];
   for (const card of watched) if (!cards.includes(card)) layoutObserver.unobserve(card);
+  watchedWidth = grid.clientWidth;
   layoutObserver.observe(grid);
   for (const card of cards) layoutObserver.observe(card);
   watched = cards;
@@ -811,7 +913,7 @@ function onDragMove(e) {
     if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < 6) return;
     drag.active = true;
     document.body.classList.add('drag-active');
-    adoptArrangement();
+    if (!arranged) syncLayout(); // 网格此时总是已经排好；万一没有，先按规则排
     const col = arranged.cols.findIndex(list => list.includes(drag.card));
     drag.slot = { col, index: arranged.cols[col].indexOf(drag.card) };
     // 接管这张卡片的位移
@@ -933,25 +1035,27 @@ function onDragEnd(e) {
   if (d.overHidden) { card.style.transform = ''; hideFolder(card.dataset.folderId); return; }
   // 松手：从当前指针位置弹簧归位（带轻微回弹）
   springFrom(card, d.tx, d.ty);
-  persistArrangement({ order: d.previousOrder, columns: d.previousColumns });
+  persistArrangement({ order: d.previousOrder, columns: d.previousColumns, moved: card.dataset.folderId });
 }
 
-// 按当前列分配写出阅读顺序（列内自上而下，再下一列），连同列分配一起保存；不触发整页重渲染
+// 保存当前的列分配（不触发整页重渲染），并把被拖的卡片在顺序里挪到新位置：放到哪张卡片下面，就排在它后面。
+// 顺序不按屏幕上"逐列读下来"的次序重写：自动排布下那个次序和用户自己的顺序差别很大，重写会让侧栏整个乱掉。
 function persistArrangement(previous) {
-  const ids = [], columns = [];
+  const reading = [], columns = [];
   for (const col of arranged.cols) {
     columns.push(col.map(card => card.dataset.folderId).filter(Boolean));
-    for (const card of col) if (card.dataset.folderId) ids.push(card.dataset.folderId);
+    for (const card of col) if (card.dataset.folderId) reading.push(card.dataset.folderId);
   }
-  folderOrder = [...ids, ...folderOrder.filter(id => !ids.includes(id))];
+  const order = folderOrder.filter(id => reading.includes(id) && id !== previous.moved);
+  const at = reading.indexOf(previous.moved);
+  if (at > 0) order.splice(order.indexOf(reading[at - 1]) + 1, 0, previous.moved);
+  else if (at === 0) order.unshift(previous.moved);
+  folderOrder = [...order, ...folderOrder.filter(id => !reading.includes(id))];
   folderColumns = { ...folderColumns, [arranged.cols.length]: columns }; // 只更新当前列数的这一份
+  arranged.auto = false; // 这个列数下从此是手动排列，不再自动均衡
   guardedSet({ folderOrder, folderColumns });
   applyFolderOrder();
   updateNav();
-  // DOM 顺序与阅读顺序保持一致：切回多列布局时按它排
-  arranged.cols.flat().forEach((card, i) => {
-    if (grid.children[i] !== card) { card.classList.add('settled'); grid.insertBefore(card, grid.children[i]); }
-  });
   if (!sameArrangement(previous, { order: folderOrder, columns: folderColumns })) showOrderUndo(previous);
 }
 
@@ -1546,6 +1650,8 @@ function bindEvents() {
   // 卡片拖动排序。入场动画播完即固定（.settled），之后让位、换位都不会重播淡入
   grid.addEventListener('animationend', (e) => { if (e.animationName === 'fadeUp' && e.target.classList.contains('card')) e.target.classList.add('settled'); });
   bindDrag();
+  // 字体比首屏晚加载完时卡片的高度会变。趁卡片还在淡入，直接把各列重新调匀，不等缩放后那 200ms
+  document.fonts?.addEventListener('loadingdone', () => rebalance(false));
 
   // 搜索
   searchEl.addEventListener('input', () => {

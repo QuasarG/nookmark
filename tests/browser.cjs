@@ -43,6 +43,22 @@ const cardRects = page => page.evaluate(() => [...document.querySelectorAll('#gr
 const columnsOf = rects => [...new Set(rects.map(c => c.l))].sort((a, b) => a - b).map(l => rects.filter(c => c.l === l).sort((a, b) => a.t - b.t));
 const sameRect = (a, b, tolerance = 1) => !!a && !!b && Math.abs(a.l - b.l) <= tolerance && Math.abs(a.t - b.t) <= tolerance;
 const bottomOf = col => ({ l: col[0].l, t: col.at(-1).t + col.at(-1).h + GAP });
+const columnSizes = rects => {
+  const top = Math.min(...rects.map(c => c.t));
+  return columnsOf(rects).map(col => col.at(-1).t + col.at(-1).h - top);
+};
+// Which cards are in which column, left to right and top to bottom.
+const dealOf = page => page.evaluate(() => arranged.cols.map(col => col.map(card => card.dataset.folderId)));
+// Shows folders with the given numbers of bookmarks instead of the demo content.
+async function showFolders(page, counts) {
+  await page.evaluate(list => {
+    allGroups = list.map(([folderId, pills]) => ({ folderId, folderName: 'Folder ' + folderId, subfolders: [], bookmarks: Array.from({ length: pills }, (_, i) => ({ id: folderId + 'b' + i, title: 'Site ' + i, url: 'https://' + folderId + 'x' + i + '.example.com/', dateAdded: i })) }));
+    otherGroups = []; barDirect = []; otherDirect = []; folderOrder = list.map(([folderId]) => folderId);
+    hiddenFolderIds = new Set(); expandedCards = new Set(); collapsedSubs = new Set();
+    render(true);
+  }, counts);
+  await settled(page);
+}
 async function settled(page) { await page.evaluate(() => document.fonts.ready.then(() => true)); await page.waitForTimeout(600); }
 // Drags a card by its header until its top-left corner sits on `slot`, then releases.
 async function dragCardTo(page, id, slot) {
@@ -223,28 +239,57 @@ test('drag only starts on a header, saves a new order and offers undo', async ()
 test('dragged cards land where they are released, and only the source and target columns move', async () => {
   const { page, errors } = await openPage();
   await settled(page);
-  const before = await cardRects(page), cols = columnsOf(before);
+  const first = await cardRects(page), cols = columnsOf(first);
   assert.equal(cols.length, 3);
-  // Top of column 3 -> empty space at the bottom of column 1.
-  await dragCardTo(page, '13', bottomOf(cols[0]));
-  let after = await cardRects(page);
-  assert.ok(sameRect(after.find(c => c.id === '13'), bottomOf(cols[0]), 2), '13 should rest where it was released');
-  assert.ok(sameRect(after.find(c => c.id === '12'), before.find(c => c.id === '12')), 'column 2 is not involved and must not move');
-  assert.deepEqual(columnsOf(after).map(c => c.map(x => x.id)), [['bar', '10', '11', '13'], ['12'], ['14']]);
-  // Column 3 -> directly under the loose bookmarks card, on top of card 10.
-  await dragCardTo(page, '14', { l: cols[0][0].l, t: after.find(c => c.id === '10').t });
-  after = await cardRects(page);
-  // An emptied column holds no cards, so only two columns remain — and none in the third column's lane.
-  assert.deepEqual(columnsOf(after).map(c => c.map(x => x.id)), [['bar', '14', '10', '11', '13'], ['12']]);
-  assert.ok(!after.some(c => Math.abs(c.l - cols[2][0].l) < 1), 'column 3 should be empty');
-  assert.ok(sameRect(after.find(c => c.id === '12'), before.find(c => c.id === '12')), 'column 2 still must not move');
-  // Second card of column 1 -> the top of the column that was just emptied.
-  await dragCardTo(page, '10', cols[2][0]);
-  after = await cardRects(page);
-  assert.ok(sameRect(after.find(c => c.id === '10'), cols[2][0], 2), '10 should open the emptied column');
-  assert.deepEqual(columnsOf(after).map(c => c.map(x => x.id)), [['bar', '14', '11', '13'], ['12'], ['10']]);
-  // Reading order: down column 1, then column 2, then column 3; folders outside the bookmarks bar stay at the end.
-  assert.deepEqual(await page.evaluate(() => folderOrder.slice()), ['14', '11', '13', '12', '10', '20']);
+  const left = cols[0][0].l, right = cols[2][0].l;
+  // Cards outside the two lanes a drag touches must not move at all.
+  const bystanders = rects => rects.filter(c => Math.abs(c.l - left) > 1 && Math.abs(c.l - right) > 1);
+  const landed = async (id, slot) => {
+    const rects = await cardRects(page);
+    assert.ok(sameRect(rects.find(c => c.id === id), slot, 2), `${id} should rest where it was released`);
+    return rects;
+  };
+  // Last card of the last column -> empty space at the bottom of the first column.
+  await dragCardTo(page, cols[2].at(-1).id, bottomOf(cols[0]));
+  let after = await landed(cols[2].at(-1).id, bottomOf(cols[0]));
+  for (const c of bystanders(first)) assert.ok(sameRect(after.find(x => x.id === c.id), c), `${c.id} is in an untouched column and must not move`);
+  // Last card of the middle column -> directly under the loose bookmarks card, so the card that was second there has to move down.
+  let deal = columnsOf(after);
+  const dropped = deal[1].at(-1), pushed = deal[0][1], landing = { l: pushed.l, t: pushed.t };
+  await dragCardTo(page, dropped.id, landing);
+  after = await landed(dropped.id, landing);
+  assert.ok(Math.abs(after.find(c => c.id === pushed.id).t - pushed.t - dropped.h - GAP) <= 2, `${pushed.id} moved down by exactly the height of the card dropped above it`);
+  // Second card of the first column -> the top of the column that was emptied first.
+  deal = columnsOf(after);
+  const opening = { l: right, t: deal[0][0].t }, before = after;
+  await dragCardTo(page, deal[0][1].id, opening);
+  after = await landed(deal[0][1].id, opening);
+  for (const c of bystanders(before)) assert.ok(sameRect(after.find(x => x.id === c.id), c), `${c.id} is in an untouched column and must not move`);
+  // Every card is still on the page once, and every column is stacked without gaps or overlaps.
+  assert.deepEqual(after.map(c => c.id).sort(), first.map(c => c.id).sort());
+  for (const col of columnsOf(after)) for (let i = 1; i < col.length; i++) assert.ok(Math.abs(col[i].t - col[i - 1].t - col[i - 1].h - GAP) <= 1.5, `${col[i].id} sits right below ${col[i - 1].id}`);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('cards can be dragged when there are fewer of them than columns', async () => {
+  const { page, errors } = await openPage();
+  await page.setViewportSize({ width: 2560, height: 1440 }); // six columns
+  await showFolders(page, [['10', 6], ['11', 14], ['12', 9]]); // three cards, one per column; three columns stay empty
+  const cols = columnsOf(await cardRects(page));
+  assert.equal(cols.length, 3);
+  await dragCardTo(page, '12', bottomOf(cols[0]));
+  const after = await cardRects(page);
+  assert.ok(sameRect(after.find(c => c.id === '12'), bottomOf(cols[0]), 2), '12 should rest under the first card');
+  assert.deepEqual(columnsOf(after).map(col => col.map(c => c.id)), [['10', '12'], ['11']]);
+  // It is also a drop into a column that is still empty.
+  const empty = { l: cols[0][0].l + 3 * (cols[1][0].l - cols[0][0].l), t: cols[0][0].t };
+  await dragCardTo(page, '12', empty);
+  const moved = await cardRects(page);
+  assert.ok(sameRect(moved.find(c => c.id === '12'), empty, 2), '12 should open the fourth column');
+  await reload(page);
+  await showFolders(page, [['10', 6], ['11', 14], ['12', 9]]);
+  for (const c of moved) assert.ok(sameRect((await cardRects(page)).find(x => x.id === c.id), c), `${c.id} should be where it was dropped`);
   assert.deepEqual(errors, []);
   await page.close();
 });
@@ -252,14 +297,16 @@ test('dragged cards land where they are released, and only the source and target
 test('a saved arrangement is restored after reload and Undo puts every card back', async () => {
   const { page, errors } = await openPage();
   await settled(page);
-  const before = await cardRects(page), cols = columnsOf(before);
-  await dragCardTo(page, '14', bottomOf(cols[0]));
-  const moved = await cardRects(page);
-  assert.notDeepEqual(moved.map(c => c.id), before.map(c => c.id));
+  const before = await dealOf(page), cols = columnsOf(await cardRects(page));
+  await dragCardTo(page, cols.at(-1).at(-1).id, bottomOf(cols[0]));
+  const moved = await cardRects(page), movedDeal = await dealOf(page);
+  assert.notDeepEqual(movedDeal, before, 'the drag changed the arrangement');
   await reload(page); await settled(page);
   const reloaded = await cardRects(page);
   for (const c of moved) assert.ok(sameRect(reloaded.find(x => x.id === c.id), c), c.id + ' should be where it was dropped');
-  await dragCardTo(page, '13', bottomOf(columnsOf(reloaded)[1]));
+  const second = columnsOf(reloaded);
+  await dragCardTo(page, second.at(-1).at(-1).id, bottomOf(second[0]));
+  assert.notDeepEqual(await dealOf(page), movedDeal, 'the second drag changed the arrangement');
   await page.locator('#undoButton').click();
   await page.waitForTimeout(700);
   const undone = await cardRects(page);
@@ -268,19 +315,19 @@ test('a saved arrangement is restored after reload and Undo puts every card back
   await page.close();
 });
 
-test('a saved arrangement yields to the reading order at another column count and returns afterwards', async () => {
+test('another column count gets its own automatic layout, and the saved arrangement returns afterwards', async () => {
   const { page, errors } = await openPage();
   await settled(page);
   const cols = columnsOf(await cardRects(page));
-  await dragCardTo(page, '14', bottomOf(cols[0]));
+  await dragCardTo(page, cols.at(-1).at(-1).id, bottomOf(cols[0]));
   const arranged = await cardRects(page);
-  await page.setViewportSize({ width: 1100, height: 900 });
-  await page.waitForTimeout(250);
-  const narrow = columnsOf(await cardRects(page));
-  assert.equal(narrow.length, 2);
-  assert.deepEqual(narrow.flat().map(c => c.id), ['bar', '10', '11', '14', '12', '13']);
+  await page.setViewportSize({ width: 1100, height: 900 }); // two columns, never arranged by hand
+  await page.waitForTimeout(900);
+  const narrow = await cardRects(page), sizes = columnSizes(narrow);
+  assert.equal(sizes.length, 2);
+  assert.ok(Math.max(...sizes) <= bestSplit(narrow.map(c => c.h), 2, GAP, [0]).tallest + 1, `the two columns are balanced automatically (${sizes.map(size => size.toFixed(0)).join(' / ')})`);
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.waitForTimeout(250);
+  await page.waitForTimeout(400);
   const wide = await cardRects(page);
   for (const c of arranged) assert.ok(sameRect(wide.find(x => x.id === c.id), c), c.id + ' should be arranged again');
   assert.deepEqual(errors, []);
@@ -331,24 +378,26 @@ test('a saved arrangement follows density changes while the column count holds, 
   const { page, errors } = await openPage();
   await settled(page);
   const cols = columnsOf(await cardRects(page));
-  await dragCardTo(page, '14', bottomOf(cols[0]));
-  const moved = await cardRects(page);
-  const structure = async () => columnsOf(await cardRects(page)).map(c => c.map(x => x.id));
-  const expected = [['bar', '10', '11', '14'], ['12'], ['13']];
+  await dragCardTo(page, cols.at(-1).at(-1).id, bottomOf(cols[0]));
+  const moved = await cardRects(page), deal = await dealOf(page);
   // Compact density keeps three columns at 1440px, so the arrangement still applies.
   await settings(page);
   await page.locator('#densitySelect').selectOption('compact');
   await closeSettings(page);
-  assert.deepEqual(await structure(), expected);
+  assert.deepEqual(await dealOf(page), deal);
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.waitForTimeout(250);
-  assert.deepEqual(await structure(), expected);
-  // Comfortable density fits only two columns there: back to the reading order.
+  await page.waitForTimeout(900);
+  assert.deepEqual(await dealOf(page), deal);
+  // Comfortable density fits only two columns there: the page falls back to an automatic layout.
   await settings(page);
   await page.locator('#densitySelect').selectOption('comfy');
   await closeSettings(page);
+  await page.waitForTimeout(900);
+  const narrow = await cardRects(page), sizes = columnSizes(narrow);
+  assert.equal(sizes.length, 2);
+  assert.ok(Math.max(...sizes) <= bestSplit(narrow.map(c => c.h), 2, GAP, [0]).tallest + 1, `the two columns are balanced automatically (${sizes.map(size => size.toFixed(0)).join(' / ')})`);
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.waitForTimeout(250);
+  await page.waitForTimeout(400);
   const wide = await cardRects(page);
   for (const c of moved) assert.ok(sameRect(wide.find(x => x.id === c.id), c), c.id + ' should be arranged again');
   assert.deepEqual(errors, []);
@@ -398,12 +447,253 @@ test('cards making way, and the dropped card itself, never fade in again', async
       }
     }, 16);
   });
-  // 12 (column 2) -> top of column 3: 13 and 14 have to move down.
-  await dragCardTo(page, '12', { l: cols[2][0].l, t: cols[2][0].t });
+  // Last card of the last column -> directly under the loose bookmarks card, so every card in the first column moves down.
+  const moved = cols[2].at(-1).id;
+  await dragCardTo(page, moved, { l: cols[0][0].l, t: cols[0][1].t });
   await page.waitForTimeout(900);
   const fades = await page.evaluate(() => { clearInterval(window.__sampler); return window.__fades; });
   assert.deepEqual(fades, []);
-  assert.deepEqual(columnsOf(await cardRects(page)).map(c => c.map(x => x.id)), [['bar', '10', '11'], ['12', '13', '14']]);
+  const deal = await dealOf(page);
+  assert.equal(deal[0][1], moved, 'the dropped card sits right under the loose bookmarks');
+  for (const c of cols[0].slice(1)) assert.ok(deal[0].includes(c.id), `${c.id} made way inside the first column`);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+// References for the balancing tests, written on the test side so they do not reuse the code under test.
+const tallestOf = (columns, heights, gap) => Math.max(...keyOf(columns, heights, gap).sizes);
+const keyOf = (columns, heights, gap) => {
+  const sizes = columns.map(col => col.reduce((sum, i) => sum + heights[i], 0) + gap * Math.max(0, col.length - 1));
+  return { sizes, tallest: Math.max(...sizes), squares: sizes.reduce((sum, size) => sum + size * size, 0) };
+};
+// Tiny inputs only: tries every way of dealing the free cards to the columns and keeps the most even result.
+function bestSplit(heights, count, gap, pinned = []) {
+  const columns = Array.from({ length: count }, () => []);
+  for (const card of pinned) columns[0].push(card);
+  const free = heights.map((_, index) => index).filter(index => !pinned.includes(index));
+  let best = null;
+  const deal = at => {
+    if (at === free.length) {
+      const key = keyOf(columns, heights, gap);
+      if (!best || key.tallest < best.tallest || (key.tallest === best.tallest && key.squares < best.squares)) best = key;
+      return;
+    }
+    for (const column of columns) { column.push(free[at]); deal(at + 1); column.pop(); }
+  };
+  deal(0);
+  return best;
+}
+const sameKey = (actual, expected, label) => {
+  assert.equal(actual.tallest, expected.tallest, `${label}: tallest column`);
+  assert.equal(actual.squares, expected.squares, `${label}: how even the columns are`);
+};
+const balance = (page, heights, count, pinned = []) => page.evaluate(([h, c, gap, fixed]) => balanceColumns(h, c, gap, fixed, 5), [heights, count, GAP, pinned]);
+
+test('balanceColumns deals every card exactly once, reading down each column in the original order', async () => {
+  const { page, errors } = await openPage();
+  let seed = 3;
+  const next = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
+  for (let trial = 0; trial < 40; trial++) {
+    const heights = Array.from({ length: 1 + Math.floor(next() * 30) }, () => Math.round(100 + next() * 500));
+    const columns = await balance(page, heights, 1 + Math.floor(next() * 7));
+    assert.deepEqual(columns.flat().sort((a, b) => a - b), heights.map((_, index) => index), `every card exactly once (trial ${trial})`);
+    for (const column of columns) assert.deepEqual(column, [...column].sort((a, b) => a - b), `a column reads top to bottom in the original order (trial ${trial})`);
+    const firsts = columns.map(column => column[0]);
+    assert.deepEqual(firsts, [...firsts].sort((a, b) => a - b), `columns run left to right by their first card (trial ${trial})`);
+  }
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('with no more cards than columns, balanceColumns deals one card per column in the original order', async () => {
+  const { page, errors } = await openPage();
+  assert.deepEqual(await balance(page, [300, 100, 200], 3), [[0], [1], [2]]);
+  assert.deepEqual(await balance(page, [300, 100], 4), [[0], [1]]);
+  assert.deepEqual(await balance(page, [], 3), []);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('balanceColumns makes the columns as even as any split can', async () => {
+  const { page, errors } = await openPage();
+  // Worked out by hand: the 609 px card needs a column of its own; 253 + 217 and 177 + 216 + 177 fill the other two.
+  const heights = [177, 253, 216, 609, 177, 217];
+  const columns = await balance(page, heights, 3);
+  sameKey(keyOf(columns, heights, GAP), { tallest: 610, squares: 610 * 610 + 490 * 490 + 609 * 609 }, 'hand-checked case');
+  let seed = 11;
+  const next = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
+  for (let trial = 0; trial < 80; trial++) {
+    const heights = Array.from({ length: 4 + Math.floor(next() * 4) }, () => Math.round(100 + next() * 500));
+    const count = 2 + Math.floor(next() * 2);
+    const columns = await balance(page, heights, count);
+    sameKey(keyOf(columns, heights, GAP), bestSplit(heights, count, GAP), `trial ${trial}: [${heights}] in ${count} columns`);
+  }
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('balanceColumns keeps the pinned card in the first column and counts its height there', async () => {
+  const { page, errors } = await openPage();
+  // 104 stays in the first column and the 600 px card fits under it (724); the four 300 px cards pair up in the other two columns (620 each).
+  const heights = [104, 600, 300, 300, 300, 300];
+  const columns = await balance(page, heights, 3, [0]);
+  assert.equal(columns[0][0], 0);
+  sameKey(keyOf(columns, heights, GAP), { tallest: 724, squares: 724 * 724 + 620 * 620 + 620 * 620 }, 'pinned card');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('balanceColumns gives the same layout for the same cards every time', async () => {
+  const { page, errors } = await openPage();
+  const heights = [412, 150, 620, 288, 95, 330, 505, 210, 176, 440, 260, 380];
+  const first = await balance(page, heights, 4);
+  assert.equal(first.flat().length, heights.length, 'a complete deal, so an empty result cannot pass');
+  assert.deepEqual(await balance(page, heights, 4), first);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('on a large page balanceColumns is never worse than tallest-first and answers quickly', async () => {
+  const { page, errors } = await openPage();
+  let seed = 23;
+  const next = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
+  for (let trial = 0; trial < 5; trial++) {
+    const heights = Array.from({ length: 60 }, () => Math.round(100 + next() * 500));
+    // Reference: tallest card first, each into the shortest column so far.
+    const loads = Array(10).fill(0);
+    for (const height of [...heights].sort((a, b) => b - a)) {
+      const shortest = loads.indexOf(Math.min(...loads));
+      loads[shortest] = loads[shortest] ? loads[shortest] + GAP + height : height;
+    }
+    const started = Date.now();
+    const columns = await balance(page, heights, 10);
+    const elapsed = Date.now() - started;
+    assert.equal(columns.flat().length, heights.length, `trial ${trial}: every card is placed`);
+    assert.ok(tallestOf(columns, heights, GAP) <= Math.max(...loads), `trial ${trial}: taller page than plain tallest-first`);
+    assert.ok(elapsed < 500, `trial ${trial}: took ${elapsed} ms`);
+  }
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('without a manual arrangement, cards are dealt so that no page is shorter than necessary', async () => {
+  const { page, errors } = await openPage();
+  // One tall card in the middle of the order: dealt strictly column by column, the page ends up 845 px tall.
+  await showFolders(page, [['10', 6], ['11', 14], ['12', 9], ['13', 20], ['14', 5], ['15', 12]]);
+  const rects = await cardRects(page);
+  const dealt = columnSizes(rects), best = bestSplit(rects.map(c => c.h), 3, GAP);
+  assert.equal(dealt.length, 3);
+  assert.ok(Math.abs(Math.max(...dealt) - best.tallest) <= 1, `tallest column is ${Math.max(...dealt).toFixed(0)} px, but ${best.tallest.toFixed(0)} px is possible (${dealt.map(size => size.toFixed(0)).join(' / ')})`);
+  assert.equal(columnsOf(rects)[0][0].id, '10', 'the first folder stays top left');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('with no more cards than columns, each column holds one card and the row reads left to right in the original order', async () => {
+  const { page, errors } = await openPage();
+  await page.setViewportSize({ width: 2560, height: 1440 });
+  await page.waitForTimeout(400);
+  const rects = await cardRects(page);
+  assert.deepEqual(columnsOf(rects).map(col => col[0].id), ['bar', '10', '11', '12', '13', '14']);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('the automatic layout comes out the same when the page is reopened', async () => {
+  const { page, errors } = await openPage();
+  await showFolders(page, [['10', 6], ['11', 14], ['12', 9], ['13', 20], ['14', 5], ['15', 12], ['16', 8], ['17', 16], ['18', 4]]);
+  const before = await cardRects(page);
+  await reload(page); await showFolders(page, [['10', 6], ['11', 14], ['12', 9], ['13', 20], ['14', 5], ['15', 12], ['16', 8], ['17', 16], ['18', 4]]);
+  const after = await cardRects(page);
+  for (const c of before) assert.ok(sameRect(after.find(x => x.id === c.id), c), `${c.id} should be dealt to the same place`);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('after a drag the arrangement is kept, and later renders do not rebalance it', async () => {
+  const { page, errors } = await openPage();
+  await showFolders(page, [['10', 6], ['11', 14], ['12', 9], ['13', 20], ['14', 5], ['15', 12]]);
+  // Make the page deliberately lopsided: drop the tallest card under the shortest of the other columns.
+  const cols = columnsOf(await cardRects(page));
+  const tall = cols.flat().reduce((a, b) => a.h > b.h ? a : b);
+  const shortest = cols.filter(col => !col.some(c => c.id === tall.id)).reduce((a, b) => a.at(-1).t + a.at(-1).h < b.at(-1).t + b.at(-1).h ? a : b);
+  await dragCardTo(page, tall.id, bottomOf(shortest));
+  const kept = await cardRects(page);
+  const lopsided = Math.max(...columnSizes(kept)) - bestSplit(kept.map(c => c.h), 3, GAP).tallest;
+  assert.ok(lopsided > 40, `the arrangement should now be lopsided on purpose (tallest column is ${lopsided.toFixed(0)} px taller than necessary)`);
+  // Hiding a folder redraws the page; the cards the user arranged must stay where they were put.
+  const victim = cols.flat().find(c => c.id !== tall.id).id;
+  await page.locator(`[data-hide-id="${victim}"]`).click();
+  await page.waitForTimeout(700);
+  const after = await cardRects(page);
+  for (const c of kept.filter(c => c.id !== victim)) assert.ok(Math.abs(after.find(x => x.id === c.id).l - c.l) <= 1, `${c.id} keeps its column`);
+  for (const col of columnsOf(after)) assert.deepEqual(col.map(c => c.id), kept.filter(c => c.l === col[0].l && c.id !== victim).sort((a, b) => a.t - b.t).map(c => c.id), 'a column keeps its cards in the same order');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('expanding a card keeps every card in its column', async () => {
+  const { page, errors } = await openPage();
+  // '12' holds more bookmarks than a card shows at once, so it starts collapsed behind a "show all" button.
+  // With these cards, expanding it makes the automatic deal obsolete: keeping it leaves the page 43 px taller than necessary.
+  await showFolders(page, [['10', 1], ['11', 21], ['12', 38], ['13', 10], ['14', 18], ['15', 22]]);
+  const before = await cardRects(page);
+  await page.locator('[data-toggle-id="12"]').click();
+  await page.waitForTimeout(900); // longer than the pause after which a resize is balanced again
+  const after = await cardRects(page);
+  assert.ok(after.find(c => c.id === '12').h > before.find(c => c.id === '12').h + 50, 'the card shows all of its bookmarks');
+  for (const c of before) assert.ok(Math.abs(after.find(x => x.id === c.id).l - c.l) <= 1, `${c.id} keeps its column`);
+  for (const col of columnsOf(after)) for (let i = 1; i < col.length; i++) assert.ok(Math.abs(col[i].t - col[i - 1].t - col[i - 1].h - GAP) <= 1.5, `${col[i].id} sits right below ${col[i - 1].id}`);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('resizing the window within the same column count rebalances once the resize settles', async () => {
+  const { page, errors } = await openPage(); // 1440 px wide: three columns
+  // With these cards, the deal that is ideal at 1440 px leaves the page 39 px taller than necessary once the cards are wider.
+  await showFolders(page, [['10', 9], ['11', 6], ['12', 28], ['13', 20], ['14', 3], ['15', 4]]);
+  const before = await cardRects(page), dealBefore = await dealOf(page);
+  // 1700 px is the widest window that still has three columns; each card gets about 87 px wider.
+  await page.setViewportSize({ width: 1700, height: 1000 });
+  await page.waitForTimeout(50);
+  // While the window may still be moving, the cards only get wider and keep their columns.
+  assert.deepEqual(await dealOf(page), dealBefore, 'cards keep their columns while the window is moving');
+  await page.waitForTimeout(900);
+  const after = await cardRects(page), dealt = columnSizes(after);
+  assert.equal(dealt.length, 3);
+  assert.ok(after[0].w > before[0].w + 80, 'the cards got wider');
+  assert.ok(Math.abs(Math.max(...dealt) - bestSplit(after.map(c => c.h), 3, GAP).tallest) <= 1, `tallest column is ${Math.max(...dealt).toFixed(0)} px, but ${bestSplit(after.map(c => c.h), 3, GAP).tallest.toFixed(0)} px is possible (${dealt.map(size => size.toFixed(0)).join(' / ')})`);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('dragging a card moves only that card in the folder order', async () => {
+  const { page, errors } = await openPage();
+  await showFolders(page, [['10', 6], ['11', 14], ['12', 9], ['13', 20], ['14', 5], ['15', 12]]);
+  const previous = await page.evaluate(() => folderOrder.slice());
+  const cols = columnsOf(await cardRects(page));
+  // The last card of the last column goes under the last card of the first column.
+  const moved = cols.at(-1).at(-1).id, above = cols[0].at(-1).id;
+  await dragCardTo(page, moved, bottomOf(cols[0]));
+  const expected = previous.filter(id => id !== moved);
+  expected.splice(expected.indexOf(above) + 1, 0, moved);
+  assert.deepEqual(await page.evaluate(() => folderOrder.slice()), expected, 'only the dragged card changes place');
+  assert.deepEqual(await page.locator('#folderNav .f-item').evaluateAll(items => items.map(item => item.dataset.fid)), expected, 'the sidebar lists the folders in that order');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('when fonts finish loading after the first layout, the deal is corrected at once', async () => {
+  const { page, errors } = await openPage();
+  await showFolders(page, [['10', 2], ['11', 21], ['12', 11], ['13', 9], ['14', 3], ['15', 12]]);
+  // Stand in for web fonts that arrive late: the link text gets wider and wraps differently, and the deal made
+  // with the fallback font now leaves the page 63 px taller than necessary.
+  await page.addStyleTag({ content: '.pill { font-size: 1.2rem !important; }' });
+  await page.waitForTimeout(80);
+  await page.evaluate(() => document.fonts.dispatchEvent(new Event('loadingdone')));
+  await page.waitForTimeout(80); // sooner than the pause after which a resize is balanced again
+  const rects = await cardRects(page), dealt = columnSizes(rects), best = bestSplit(rects.map(c => c.h), 3, GAP).tallest;
+  assert.ok(Math.max(...dealt) <= best + 1, `tallest column is ${Math.max(...dealt).toFixed(0)} px, but ${best.toFixed(0)} px is possible (${dealt.map(size => size.toFixed(0)).join(' / ')})`);
   assert.deepEqual(errors, []);
   await page.close();
 });
