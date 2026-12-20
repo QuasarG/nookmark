@@ -1,8 +1,13 @@
 {
   "name": "nookmark",
   "private": true,
-  "description": "Build tooling for the Nookmark extension package.",
+  "description": "Build and test tooling for the Nookmark extension.",
+  "scripts": {
+    "test": "node --test tests/*.cjs",
+    "check": "node --check extension/newtab.js && node --check extension/preferences.js && node --check extension/layout-map.js && node --check extension/orbit.js && node --check extension/orbit-gestures.js && node --check extension/intent-tools.js && node --check extension/intent-image.js && node --check extension/shortcut-memory.js && node --check extension/organize-shared.js && node --check extension/organize-client.js && node --check extension/organize-background.js && node --check extension/organize-store.js && node --check extension/organize.js && node --check extension/monthly.js && node --check tests/browser.cjs"
+  },
   "devDependencies": {
-    "esbuild": "^0.25.0"
+    "esbuild": "^0.25.0",
+    "playwright": "1.65.1"
   }
 }

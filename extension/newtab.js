@@ -24,7 +24,7 @@ const T = {
     saved: 'Saved.',
     nav_all: 'All Bookmarks', nav_recent: 'Recently Added',
     sec_bar: 'Bookmarks Bar', sec_pinned: 'Pinned', pinned_empty: 'Right-click a link to pin it', pin: 'Pin link', unpin: 'Unpin link', sec_recent_top: 'Last 7 Days · Top 5', sec_recent_empty: 'No clicks yet', sec_other: 'Other Bookmarks', sec_hidden: 'Hidden',
-    drag_hint: 'Drag a card header to reorder · Undo is available after release', order_saved: 'Card order saved', undo: 'Undo',
+    drag_hint: 'Click a title to edit its layout or drag to move', order_saved: 'Card order saved', undo: 'Undo',
     menu_link: 'Bookmark link', menu_folder: 'Folder', menu_page: 'This page', menu_input: 'Search box',
     menu_open: 'Open link', menu_open_new: 'Open in new tab', menu_copy_link: 'Copy link', menu_copy_text: 'Copy selected text',
     menu_show_folder: 'Open folder', menu_hide_folder: 'Hide folder', menu_restore_folder: 'Restore folder',
@@ -38,8 +38,8 @@ const T = {
     no_results_title: 'No bookmarks match',
     search_web_with: 'Search with', search_press_enter: 'Press Enter to search with',
     recent_empty: 'Nothing has been bookmarked yet.',
-    show_more: 'Show all', show_less: 'Collapse',
-    card_items: 'items', card_hide: 'Hide folder',
+    card_hide: 'Hide folder',
+    card_resize: 'Drag horizontally or use Left/Right to resize by whole columns · Double-click or press Enter for automatic width', width_saved: 'Card width saved',
     loading: 'Loading your archive…',
     empty_title: 'Your bookmarks bar is empty.',
     empty_desc: 'Curate your collection and return.',
@@ -69,7 +69,7 @@ const T = {
     saved: '已保存。',
     nav_all: '全部内容', nav_recent: '最近新增',
     sec_bar: '书签栏', sec_pinned: '置顶链接', pinned_empty: '右键链接即可置顶', pin: '置顶链接', unpin: '取消置顶', sec_recent_top: '近 7 天点击 Top 5', sec_recent_empty: '暂无点击记录', sec_other: '其他书签', sec_hidden: '已隐藏',
-    drag_hint: '按住卡片标题拖动排序 · 松手后可撤销', order_saved: '卡片顺序已保存', undo: '撤销',
+    drag_hint: '点击标题调整布局，按住拖动换位', order_saved: '卡片顺序已保存', undo: '撤销',
     menu_link: '书签链接', menu_folder: '文件夹', menu_page: '当前页面', menu_input: '搜索框',
     menu_open: '打开链接', menu_open_new: '在新标签页打开', menu_copy_link: '复制链接', menu_copy_text: '复制选中文字',
     menu_show_folder: '打开文件夹', menu_hide_folder: '隐藏文件夹', menu_restore_folder: '恢复文件夹',
@@ -83,8 +83,8 @@ const T = {
     no_results_title: '没有匹配的书签',
     search_web_with: '使用', search_press_enter: '按回车使用',
     recent_empty: '还没有任何书签。',
-    show_more: '展开全部', show_less: '收起',
-    card_items: '项', card_hide: '隐藏文件夹',
+    card_hide: '隐藏文件夹',
+    card_resize: '左右拖动或按方向键按整列调宽 · 双击或回车恢复自动宽度', width_saved: '卡片宽度已保存',
     loading: '加载中书签档案…',
     empty_title: '你的收藏栏是空的。',
     empty_desc: '去收藏一些网页再回来吧。',
@@ -139,11 +139,11 @@ let urlMap = new Map();    // url -> bm
 let hiddenFolderIds = new Set();
 let folderOrder = [];
 let folderColumns = {};     // 拖动后的列分配，按列数分别保存：{ 列数: [[folderId, ...], ...] }
+let folderSpans = {};       // 用把手调过的卡片宽度：{ folderId: 列数 }，自动排布也照它来
 let drag = null;            // 进行中的指针拖拽，见 Drag 一节
 let pinnedUrls = [];
 let clickCounts = {};      // url -> count (storage.local)
 let recentClicks = {};     // local day -> url -> count
-let expandedCards = new Set();
 let collapsedSubs = new Set();
 let state = { view: 'all', query: '' };
 let settings = {
@@ -293,13 +293,19 @@ init().catch(err => {
   localizeHTML();
   startClock();
   grid.innerHTML = `<div class="state-hint">${t("error_desc")}</div>`;
+  document.documentElement.dataset.startupFonts = "fallback";
   document.documentElement.dataset.ready = "true";
 });
 async function init() {
   ensureMock();
+  const startupFonts = loadStartupFonts();
   installPreferenceTranslations();
+  installMapTranslations();
+  installOrbitTranslations();
+  T.zh.organize_title = 'AI 整理';
+  T.en.organize_title = 'AI organizer';
   await preparePreviewBookmarks();
-  const [treeResult, countsResult] = await Promise.allSettled([
+  const [treeResult, countsResult, settingsResult] = await Promise.allSettled([
     chrome.bookmarks.getTree(),
     chrome.storage.local.get(["clickCounts", "recentClicks"]),
     loadSettings(),
@@ -307,32 +313,51 @@ async function init() {
   localizeHTML();
   startClock();
 
-  try {
-    if (treeResult.status === "rejected") throw treeResult.reason;
-    const tree = treeResult.value;
-    indexBookmarkTree(tree);
-    const roots = findRoots(tree);
-    if (roots.bar?.children) {
-      parseLevel(roots.bar.children, 'bar');
-    }
-    if (roots.other?.children) parseLevel(roots.other.children, 'other');
-    // 空书签不提前返回：走 renderAll 的空态分支，保证事件照常绑定
-  } catch (err) {
-    grid.innerHTML = `<div class="state-hint"><span class="hint-icon">📓</span>${t('error_desc')}</div>`;
-  }
+  if (treeResult.status === 'fulfilled') applyBookmarkTree(treeResult.value);
+  else bookmarkLoadFailed = true;
+  if (settingsResult.status === 'rejected' || countsResult.status === 'rejected') featureNotice('storage_failed');
 
   const s = countsResult.status === "fulfilled" ? countsResult.value : {};
   clickCounts = s.clickCounts || {};
   recentClicks = s.recentClicks || {};
 
-  cleanupFolderOrder();
-  await Promise.all([loadHidden(), loadPreferences()]);
+  await loadPreferences();
 
   render();
+  // Don't fade in the first set of cards from transparent; later views still animate.
+  grid.querySelectorAll('.card').forEach(card => card.classList.add('settled'));
+  await settleStartupFonts(startupFonts);
+  if (arranged) syncLayout();
+  else if (!state.query.trim() && state.view.startsWith('folder:') && grid.firstElementChild?.matches('.card')) {
+    capHeights([grid.firstElementChild]);
+  }
   bindEvents();
+  layoutMap = bindLayoutMap();
+  orbit = bindOrbit();
   bindPreferenceEvents();
   bindBookmarkChanges();
   document.documentElement.dataset.ready = 'true';
+  bindOrganizer();
+  monthlyReviewUI = bindMonthly();
+}
+
+function loadStartupFonts() {
+  if (!document.fonts?.load) return Promise.resolve(false);
+  const sample = '书签 Aa 12';
+  return Promise.all([
+    document.fonts.load('400 14px "Nookmark Sans"', sample),
+    document.fonts.load('500 16px "Nookmark Sans"', sample),
+    document.fonts.load('800 38px "Glow Sans SC"', sample),
+  ]).then(faces => faces.every(loaded => loaded.length > 0), () => false);
+}
+
+async function settleStartupFonts(startupFonts) {
+  let timer;
+  const deadline = new Promise(resolve => { timer = setTimeout(() => resolve(false), 160); });
+  const loaded = await Promise.race([startupFonts, deadline]);
+  clearTimeout(timer);
+  // A slow or broken font must not keep bookmarks hidden or cause a later reflow.
+  if (!loaded) document.documentElement.dataset.startupFonts = 'fallback';
 }
 
 // ===== Bookmarks parsing =====
@@ -417,15 +442,23 @@ function readFolderColumns(value) {
   }
   return valid;
 }
-let undoOrder = null, undoColumns = null;
+function readFolderSpans(value) {
+  const valid = {};
+  if (value && typeof value === 'object') {
+    for (const [id, span] of Object.entries(value)) if (Number.isInteger(span) && span >= 1 && span <= LEGACY_MAX_SPAN) valid[id] = span;
+  }
+  return valid;
+}
+let undoOrder = null, undoLayout = null;
 let undoTimer = 0;
 function showOrderUndo(previous) {
   removedBookmark = null;
-  undoOrder = previous.order; undoColumns = previous.columns;
-  undoText.textContent = t('order_saved');
+  undoOrder = previous.width || previous.map ? null : previous.order;
+  undoLayout = previous.layout;
+  undoText.textContent = t(previous.map ? 'map_saved' : previous.width ? 'width_saved' : 'order_saved');
   undoToast.hidden = false;
   clearTimeout(undoTimer);
-  undoTimer = setTimeout(() => { undoToast.hidden = true; undoOrder = null; undoColumns = null; }, 8000);
+  undoTimer = setTimeout(() => { undoToast.hidden = true; undoOrder = null; undoLayout = null; }, 8000);
 }
 function togglePin(url) {
   if (!urlMap.has(url)) return;
@@ -435,11 +468,7 @@ function togglePin(url) {
 }
 
 // ===== Hidden folders =====
-async function loadHidden() {
-  const s = await chrome.storage.sync.get(['hiddenFolderIds']);
-  hiddenFolderIds = new Set(s.hiddenFolderIds || []);
-  validateHiddenIds();
-}
+let bookmarkLoadFailed = false;
 function validateHiddenIds() {
   const ids = new Set([...allGroups, ...otherGroups].map(g => g.folderId));
   let changed = false;
@@ -461,20 +490,22 @@ function restoreFolder(fid) {
 }
 
 // ===== Frequency =====
-function bumpCount(url) {
+let orbit;
+let monthlyReviewUI;
+function bumpCount(url, learn = true) {
+  if (learn) orbit?.learn([url]);
+  monthlyClick(url).catch(() => featureNotice('storage_failed'));
   clickCounts[url] = (clickCounts[url] || 0) + 1;
   const day = localDay(Date.now());
   recentClicks[day] ||= {};
   recentClicks[day][url] = (recentClicks[day][url] || 0) + 1;
   pruneRecentClicks();
-  // 点击导航由浏览器处理完后再重建侧栏链接。
-  setTimeout(updateNav, 0);
   const entries = Object.entries(clickCounts);
   if (entries.length > 3000) {
     entries.sort((a, b) => b[1] - a[1]);
     clickCounts = Object.fromEntries(entries.slice(0, 1500));
   }
-  (async () => { try { await chrome.storage.local.set({ clickCounts, recentClicks }); } catch { featureNotice('storage_failed'); } })();
+  (async () => { try { await chrome.storage.local.set({ clickCounts, recentClicks }); } catch { renderTop5(); featureNotice('storage_failed'); } })();
 }
 function localDay(time) {
   const d = new Date(time);
@@ -512,23 +543,36 @@ function totalVisible() {
 }
 
 function render(skipAnim = false) {
+  if (bookmarkLoadFailed) {
+    grid.innerHTML = `<div class="state-hint" role="alert">${t('error_desc')}</div>`;
+    return;
+  }
+  if (resize) stopResize();
   if (drag?.active) cancelDrag(); // 重绘会换掉全部卡片节点，进行中的拖拽只能放弃
   applyFolderOrder();
   const q = state.query.trim().toLowerCase();
+  orbit?.drawStrip();
   grid.classList.toggle('search-results', !!q);
   updateNav();
-  if (q) renderSearch(q, skipAnim);
+  if (q) renderSearch(q);
   else if (state.view === 'all') renderAll(skipAnim);
   else if (state.view === 'recent') renderRecent();
-  else if (state.view === 'duplicates') renderDuplicates();
+  else if (state.view === 'duplicates') {
+    renderDuplicates();
+    if (copyConfirmation) drawCopyConfirmation();
+  }
   else if (state.view.startsWith('folder:')) renderFolder(state.view.slice(7), skipAnim);
-  dragHint.hidden = state.view !== 'all' || !!q || visibleGroups().length < 2;
+  dragHint.hidden = state.view !== 'all' || !!q || !visibleGroups().length;
   syncLayout();
   if (skipAnim) { grid.classList.add('skip-anim'); setTimeout(() => grid.classList.remove('skip-anim'), 60); }
   observeFavicons();
 }
 
 function setView(view) {
+  if (state.view === view && !state.query.trim() && !grid.classList.contains('search-results')) {
+    closeSidebarMobile();
+    return;
+  }
   state.view = view;
   render();
   closeSidebarMobile();
@@ -536,13 +580,16 @@ function setView(view) {
 
 // 卡片 HTML
 function cardHTML({ hue, name, count, folderId, cls = '', hideable, body }) {
-  const fidAttr = folderId ? ` data-folder-id="${escapeAttr(folderId)}" data-total="${count}"` : '';
+  const fidAttr = folderId ? ` data-folder-id="${escapeAttr(folderId)}"` : '';
   const hideBtn = hideable
     ? `<button class="card-hide" title="${t('card_hide')}" data-hide-id="${escapeAttr(folderId)}"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg></button>`
     : '';
+  const heading = folderId && state.view === 'all' && !state.query.trim()
+    ? `<button type="button" class="map-jump" aria-haspopup="dialog" title="${t('drag_hint')}">${escapeHTML(name)}</button>`
+    : escapeHTML(name);
   return `<section class="card${cls ? ' ' + cls : ''}" style="--h:${hue}"${fidAttr}>
-    <header class="card-head"><span class="card-dot"></span><h2 class="card-name">${escapeHTML(name)}</h2><span class="card-count">${count}</span>${hideBtn}</header>
-    <div class="card-pills">${body}</div>
+    <header class="card-head"><span class="card-dot"></span><h2 class="card-name">${heading}</h2><span class="card-count">${count}</span>${hideBtn}</header>
+    <div class="card-pills">${body}</div>${folderId ? `\n    <button class="card-resize" type="button" title="${t('card_resize')}" aria-label="${t('card_resize')}"></button><button class="card-resize card-resize-start" type="button" title="${t('card_resize')}" aria-label="${t('card_resize')}"></button>` : ''}
   </section>`;
 }
 
@@ -552,29 +599,10 @@ function pillHTML(bm, from) {
   return `<a class="pill" href="${escapeAttr(bm.url)}" target="${linkTarget()}" rel="noopener noreferrer" data-url="${escapeAttr(bm.url)}" data-bid="${escapeAttr(bm.id)}" title="${escapeAttr(tip)}"><img class="bm-favicon" src="${escapeAttr(faviconSrc(bm.url))}" alt="" loading="lazy" data-domain="${escapeAttr(d)}" data-url="${escapeAttr(bm.url)}"><span class="bm-fallback">${escapeHTML(fl)}</span><span class="bm-name">${escapeHTML(bm.title) || escapeHTML(d)}</span></a>`;
 }
 
-const CAP = 24;
-// 始终渲染完整内容；clamped 状态由 .over class 控制隐藏，切换不重建 DOM
-function groupBody(g, clamped) {
-  const total = countAll(g);
+function groupBody(g) {
   let html = g.bookmarks.map(b => pillHTML(b)).join('');
   for (const sf of g.subfolders) html += subHTML(sf);
-  if (total > CAP) {
-    html += `<button class="card-more" data-toggle-id="${escapeAttr(g.folderId)}">${clamped ? `${t('show_more')} ${total} ${t('card_items')}` : t('show_less')}</button>`;
-  }
   return html;
-}
-function applyClamp(card, clamped) {
-  const fid = card.dataset.folderId;
-  const total = parseInt(card.dataset.total, 10) || 0;
-  card.querySelectorAll(':scope > .card-pills > .pill').forEach((p, i) => {
-    p.classList.toggle('over', clamped && i >= CAP);
-  });
-  card.querySelectorAll(':scope .subgroup').forEach(s => s.classList.toggle('over', clamped));
-  const btn = card.querySelector('.card-more');
-  if (btn) btn.textContent = clamped ? `${t('show_more')} ${total} ${t('card_items')}` : t('show_less');
-}
-function applyClampAll() {
-  grid.querySelectorAll('.card.clamped').forEach(c => applyClamp(c, true));
 }
 // ===== 弹簧动画系统（卡片让位 / 归位，手机桌面手感） =====
 // JS 刚度/阻尼积分驱动，不依赖 CSS transition（会被高频重排打断显得像瞬移）。
@@ -645,7 +673,6 @@ function animMove(container, mutate, excludeEl = null) {
   const els = [...container.querySelectorAll('.card')].filter(el => el !== excludeEl && !el.classList.contains('drag-lift'));
   const before = els.map(el => el.getBoundingClientRect());
   mutate();
-  if (arranged) placeArranged(); // 脚本定位时，卡片高度一变就要重排同一列里它下方的卡片
   els.forEach((el, i) => {
     const after = el.getBoundingClientRect();
     const dx = before[i].left - after.left, dy = before[i].top - after.top;
@@ -655,11 +682,10 @@ function animMove(container, mutate, excludeEl = null) {
 
 // ===== Arranged layout：卡片由脚本定位 =====
 // "全部内容"视图不再交给 CSS 多列：多列只能按顺序一列排满再排下一列，遇到高低不一的卡片就会留下一列很长、
-// 另一列大片空白。现在每次重绘都按各卡片的实际高度自动均衡（见 balanceColumns），列宽、列位置与多列布局一致。
-// 用户拖过卡片后，这个列数下的排列改为手动：列分配（folderColumns）和顺序（folderOrder）一起保存，按列数各存一份。
+// 另一列大片空白。全部书签先实测卡片，再均衡等宽卡片或紧凑排放不同宽度的矩形。
 let arranged = null;        // { cols: [[card, ...], ...], auto: 是否为自动排布 }：#grid 处于脚本定位状态时的列分配
 const slots = new Map();    // card -> { col, left, top, height }：布局位置，不含弹簧和拖拽位移
-let watched = [], watchedWidth = 0;
+let watchedWidth = 0;
 const layoutObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(onLayoutResize) : null;
 
 // 与 CSS 多列的列几何一致：容得下的列数，以及均分后每列的宽度和间距
@@ -670,44 +696,120 @@ function gridGeometry() {
   return { cap, gap, width: (width - (cap - 1) * gap) / cap };
 }
 
-function placeArranged() {
-  const geo = gridGeometry(), cards = arranged.cols.flat(), width = geo.width + 'px';
-  for (const card of cards) if (card.style.width !== width) card.style.width = width;
-  // getBoundingClientRect 给出小数高度；offsetHeight 会取整，同列下方的卡片会逐张累积偏差
-  const heights = cards.map(card => card.getBoundingClientRect().height);
-  slots.clear();
-  let tallest = 0, i = 0;
-  for (let c = 0; c < arranged.cols.length; c++) {
-    const left = c * (geo.width + geo.gap);
-    let top = 0;
-    for (const card of arranged.cols[c]) {
-      card.style.left = left + 'px';
-      card.style.top = top + 'px';
-      slots.set(card, { col: c, left, top, height: heights[i++] });
-      top += heights[i - 1] + geo.gap;
-    }
-    tallest = Math.max(tallest, top - geo.gap);
+// 高度上限（CSS 变量 --card-max-h）：内容超过上限的卡片带 .scrolls，停在上限，内容区在卡片里滚动（见 CSS）。
+// 上限之下内容自然撑开，所以每次定位都按实测高度判断；放得下了就把 .scrolls 撤掉。
+const CARD_MAX_H = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--card-max-h')) || Infinity;
+function capHeights(cards) {
+  const flip = [];
+  for (const card of cards) {
+    const capped = card.classList.contains('scrolls');
+    if (capped ? naturalHeight(card) <= CARD_MAX_H : naturalHeight(card) > CARD_MAX_H + 1) flip.push(card);
+    else if (capped) hintScroll(card);
   }
-  grid.style.height = Math.max(0, tallest) + 'px';
+  for (const card of flip) {
+    const capped = card.classList.toggle('scrolls');
+    card.classList.remove('above', 'below');
+    if (capped) hintScroll(card);
+  }
+}
+// 滚不到头的那一侧渐隐（.above / .below，见 CSS）：滚动条只在滚动时出现，靠它说明那里还有内容
+function hintScroll(card, pills = card.querySelector(':scope > .card-pills')) {
+  card.classList.toggle('above', pills.scrollTop > 1);
+  card.classList.toggle('below', pills.scrollTop + pills.clientHeight < pills.scrollHeight - 1);
+}
+// 内容的自然高度。封顶的卡片量不出来：它的盒高度停在上限，要加上内容区滚出去的那一截
+function naturalHeight(card) {
+  const height = card.getBoundingClientRect().height;
+  if (!card.classList.contains('scrolls')) return height;
+  const pills = card.querySelector(':scope > .card-pills');
+  return height + pills.scrollHeight - pills.clientHeight;
+}
+
+// 每张卡片覆盖哪些列：从第一次出现的那一列起，连续列出了它的那几列（自动排布、拖动和保存的排列都这样写）
+function covering(cols) {
+  const cover = new Map(), n = cols.length;
+  cols.forEach((list, c) => { for (const card of list) if (!cover.has(card)) cover.set(card, { anchor: c, span: 1 }); });
+  for (const [card, at] of cover) while (at.anchor + at.span < n && cols[at.anchor + at.span].includes(card)) at.span++;
+  return cover;
+}
+
+// 自上而下放：窄卡片轮到就放；宽卡片要等它覆盖的每一列都轮到它，顶取这些列里已经用到的高度的最大值，
+// 所以各列逐轮推进，直到全部放下。返回每张卡片的布局位置（slots 里存的内容）和各列用到的高度（含间距）。
+// cols 会被就地整理：不在覆盖范围内的重复条目去掉；顺序成环时（保存的排列被改动过才会这样）把卡住的宽卡片提前
+function stackCards(cols, cover, height, geo) {
+  const n = cols.length, step = geo.width + geo.gap, cards = [...cover.keys()];
+  const placed = new Map();
+  const next = Array(n).fill(0), used = Array(n).fill(0);
+  let left = cards.length;
+  for (let rounds = 0; left && rounds <= cards.length * n + n; rounds++) {
+    let progress = false;
+    for (let c = 0; c < n; c++) {
+      const list = cols[c];
+      while (next[c] < list.length) {
+        const card = list[next[c]], at = cover.get(card);
+        if (at.anchor !== c) {
+          if (c >= at.anchor + at.span) { list.splice(next[c], 1); continue; }
+          break;
+        }
+        if (cols.slice(at.anchor, at.anchor + at.span).some((other, j) => other[next[at.anchor + j]] !== card)) break;
+        const top = Math.max(...used.slice(at.anchor, at.anchor + at.span)), leftPx = at.anchor * step, h = height(card);
+        placed.set(card, { col: at.anchor, span: at.span, left: leftPx, top, height: h });
+        for (let j = at.anchor; j < at.anchor + at.span; j++) { used[j] = top + h + geo.gap; next[j]++; }
+        left--; progress = true;
+      }
+    }
+    if (!left) break;
+    if (progress) continue;
+    // 顺序成了环：把最先卡住的宽卡片提到它覆盖的各列的最前面
+    const c = next.findIndex((at, col) => {
+      const card = cols[col][at];
+      return card && cover.get(card).anchor === col && cover.get(card).span > 1;
+    });
+    if (c < 0) break;
+    const card = cols[c][next[c]], { anchor, span } = cover.get(card);
+    for (let j = anchor; j < anchor + span; j++) {
+      const list = cols[j], from = list.indexOf(card);
+      if (from !== next[j]) { list.splice(from, 1); list.splice(next[j], 0, card); }
+    }
+  }
+  return { placed, used };
+}
+
+function placeArranged() {
+  const geo = gridGeometry(), cover = covering(arranged.cols), step = geo.width + geo.gap;
+  const cards = [...cover.keys()];
+  for (const card of cards) {
+    const width = (cover.get(card).span * step - geo.gap) + 'px';
+    if (card.style.width !== width) card.style.width = width;
+  }
+  capHeights(cards);
+  // getBoundingClientRect 给出小数高度；offsetHeight 会取整，同列下方的卡片会逐张累积偏差
+  const heights = new Map(cards.map(card => [card, card.getBoundingClientRect().height]));
+  slots.clear();
+  const { placed, used } = stackCards(arranged.cols, cover, card => heights.get(card), geo);
+  for (const [card, at] of placed) { card.style.left = at.left + 'px'; card.style.top = at.top + 'px'; slots.set(card, at); }
+  arranged.used = used;
+  grid.style.height = Math.max(0, Math.max(...used, 0) - geo.gap) + 'px';
 }
 
 // 自动均衡：把卡片分到 count 列，先让最高的一列尽量矮（页面最短、空白总面积最小），再让各列尽量一样高。
 // 高的先放进当前最矮的一列，然后反复尝试"一张换列""两张对调"，有改进就接受；换若干个随机起点取最好的结果。
 // 随机数用固定种子，同样的卡片每次得到同样的排布。pinned 里的卡片固定在第 0 列（散书签卡片）。
+// base 是各列在这批卡片之上已经占用的高度（宽卡片压在上面时）：新卡片摆在它之上，目标不变。
 // 返回每列的卡片下标：列内按下标升序，各列按自己的第一张卡片从左到右。
-function balanceColumns(heights, count, gap, pinned = [], seed = 1) {
+function balanceColumns(heights, count, gap, pinned = [], seed = 1, base = []) {
   const total = heights.length;
   if (!total || count < 1) return [];
-  if (total <= count) return heights.map((_, index) => [index]); // 一列放得下一张：就是原顺序从左到右
   // 以 0.1px 为单位做整数运算，浮点误差不会影响比较
-  const size = heights.map(height => Math.round(height * 10)), space = Math.round(gap * 10);
+  const size = heights.map(height => Math.round(height * 10)), space = Math.round(gap * 10), held = base.map(height => Math.round(height * 10));
+  if (total <= count && !held.some(Boolean)) return heights.map((_, index) => [index]); // 一列放得下一张，各列一样空：就是原顺序从左到右
   const free = [...Array(total).keys()].filter(index => !pinned.includes(index));
   let state = seed >>> 0;
   const random = () => (state = (state * 1664525 + 1013904223) >>> 0) / 4294967296;
   let bestKey = null, bestColumns = null;
   const attempt = order => {
     const columns = Array.from({ length: count }, () => []), where = Array(total).fill(-1), sum = Array(count).fill(0);
-    const height = c => columns[c].length ? sum[c] + space * (columns[c].length - 1) : 0;
+    const height = c => (held[c] || 0) + (columns[c].length ? sum[c] + space * (columns[c].length - 1) : 0);
     // [最高的一列, 各列高度的平方和]：先比前者，相同再比后者
     const key = () => {
       let tallest = 0, squares = 0;
@@ -756,92 +858,330 @@ function balanceColumns(heights, count, gap, pinned = [], seed = 1) {
     for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
     attempt(order);
   }
-  return bestColumns.map(column => column.sort((a, b) => a - b)).sort((a, b) => a[0] - b[0]);
+  const columns = bestColumns.map(column => column.sort((a, b) => a - b));
+  // 各列一样空时按第一张卡片从左到右；列里已经有东西时列的位置是定的，下标就是列号
+  return held.some(Boolean) ? columns : columns.sort((a, b) => a[0] - b[0]);
 }
 
-// 量取各卡片在当前列宽下的高度，算出一组均衡的列。散书签卡片固定在第一列最上面。
-function balancedColumns() {
-  const geo = gridGeometry(), cards = [...grid.querySelectorAll(':scope > .card')], width = geo.width + 'px';
-  for (const card of cards) if (card.style.width !== width) card.style.width = width;
-  const heights = cards.map(card => card.getBoundingClientRect().height);
-  // 种子由内容决定：同样的卡片每次得到同样的排布
-  const seed = heights.reduce((sum, height) => sum + Math.round(height * 10), 0) + cards.length * 7919;
-  const pinned = cards[0] && !cards[0].dataset.folderId ? [0] : [];
-  const columns = balanceColumns(heights, Math.min(geo.cap, cards.length), geo.gap, pinned, seed).map(column => column.map(index => cards[index]));
-  // 卡片不够时后面留空列：排列的列数始终等于窗口容得下的列数，和手动排列一致，拖动时才能据此判断列数是否真的变了
-  while (columns.length < geo.cap) columns.push([]);
-  return columns;
-}
+const LEGACY_MAX_SPAN = 3;
 
-// 决定 #grid 的排布。"全部内容"视图里的卡片一律由脚本定位：这个列数下手动拖过，就用保存下来的列分配；
-// 否则按实际高度自动均衡。其他视图留给 CSS 多列。每次重绘、切换密度都会走到这里。
-function syncLayout() {
-  if (drag?.active) {
-    if (arranged.cols.length !== gridGeometry().cap) cancelDrag(); // 列数变了，原来的落点无从谈起；还原后按下面的规则重排
-    else { placeArranged(); return; }
+let layoutKey = '', layoutPreference = {};
+let layoutMap;
+
+function currentLayoutKey() {
+  // 屏幕坐标用于区分尺寸相同的显示器。窗口尺寸用 CSS 像素，与卡片拖动的单位一致。
+  const { width, height, availLeft, availTop } = screen;
+  return 'nookmark-card-layout:' + [
+    width, height, availLeft ?? 0, availTop ?? 0, devicePixelRatio,
+    innerWidth, innerHeight, grid.clientWidth, settings.density,
+  ].join(':');
+}
+function readLayoutPreference(key) {
+  try {
+    const stored = JSON.parse(localStorage.getItem(key));
+    if (!stored || typeof stored !== 'object') return {};
+    const { columns, widths, spans, anchor } = stored;
+    const value = {};
+    if (stored.ignoreLegacy === true) value.ignoreLegacy = true;
+    if (Array.isArray(columns) && columns.every(col => Array.isArray(col) && col.every(id => typeof id === 'string'))) value.columns = columns;
+    const geo = gridGeometry();
+    const source = spans ?? widths;
+    if (source && typeof source === 'object') {
+      value.spans = Object.fromEntries(Object.entries(source).filter(([, size]) => size === null || Number.isFinite(size)).map(([id, size]) => [
+        id, size === null ? null : clampSpan(spans ? Math.round(size) : widthSpan(size, geo), geo.cap),
+      ]));
+    }
+    if (typeof anchor?.id === 'string' && Number.isFinite(anchor.left) && Number.isFinite(anchor.top)) value.anchor = anchor;
+    return value;
+  } catch { return {}; }
+}
+function writeLayoutPreference(key, value) {
+  try {
+    if (Object.keys(value).length) localStorage.setItem(key, JSON.stringify(value));
+    else localStorage.removeItem(key);
+  } catch { featureNotice('storage_failed'); return false; }
+  if (key === layoutKey) layoutPreference = value;
+  return true;
+}
+function layoutSnapshot() {
+  return { order: folderOrder.slice(), layout: { key: layoutKey, value: layoutPreference } };
+}
+function boardWidth(geo) { return geo.cap * (geo.width + geo.gap) - geo.gap; }
+function spanWidth(span, geo) { return span * (geo.width + geo.gap) - geo.gap; }
+function widthSpan(width, geo) { return Math.round((width + geo.gap) / (geo.width + geo.gap)); }
+function clampSpan(span, limit) { return Math.min(limit, Math.max(1, span)); }
+
+// 同一轮先统一写宽度，再读浏览器实测高度。大卡片扩到能容下内容的最小整列宽度。
+function measureCards(cards, geo, preference = layoutPreference) {
+  const widths = new Map();
+  let pending = cards.filter(card => {
+    const id = card.dataset.folderId;
+    const preferred = preference.spans?.[id];
+    const legacy = preferred === null || preference.ignoreLegacy ? undefined : folderSpans[id];
+    if (!Number.isFinite(preferred) && !legacy) return true;
+    const width = spanWidth(clampSpan(preferred ?? legacy, geo.cap), geo);
+    widths.set(card, width);
+    card.style.width = width + 'px';
+    return false;
+  });
+  for (let span = 1; pending.length && span <= geo.cap; span++) {
+    const width = spanWidth(span, geo);
+    for (const card of pending) {
+      widths.set(card, width);
+      card.style.width = width + 'px';
+    }
+    const heights = measureNatural(pending);
+    pending = pending.filter((_, i) => heights[i] > CARD_MAX_H);
   }
-  const cards = [...grid.querySelectorAll(':scope > .card')];
-  const geo = gridGeometry();
-  const showCards = state.view === 'all' && !state.query.trim() && cards.length;
-  if (!showCards) { if (arranged) leaveArranged(); else watchLayout(); return; }
-  if (!arranged) { grid.classList.add('arranged'); arranged = { cols: [], auto: false }; }
-  const saved = folderColumns[geo.cap];
-  if (!saved) { arranged.cols = balancedColumns(); arranged.auto = true; placeArranged(); watchLayout(); return; }
-  arranged.auto = false;
+  return widths;
+}
 
-  const byId = new Map(cards.map(card => [card.dataset.folderId, card]));
-  const cols = Array.from({ length: geo.cap }, () => []);
-  const placed = new Set();
-  // 保存下来的各列，列内自上而下
-  saved.forEach((ids, c) => { for (const id of c < cols.length ? ids : []) { const card = byId.get(id); if (card && !placed.has(card)) { cols[c].push(card); placed.add(card); } } });
-  // 散书签卡片固定在第一列最上面
-  for (const card of cards) if (!card.dataset.folderId) { placed.add(card); cols[0].unshift(card); }
-  // 不在列分配里的卡片（新出现的、刚取消隐藏的文件夹）按阅读顺序补到当前最矮的一列
-  const loose = cards.filter(card => !placed.has(card));
-  arranged.cols = cols;
-  if (loose.length) {
-    placeArranged();
-    const used = cols.map(col => col.reduce((sum, card) => sum + slots.get(card).height + geo.gap, 0));
-    for (const card of loose) {
-      const col = used.indexOf(Math.min(...used));
-      cols[col].push(card);
-      used[col] += card.getBoundingClientRect().height + geo.gap;
+function dealSingleWidth(cards, geo) {
+  capHeights(cards);
+  const heights = cards.map(card => card.getBoundingClientRect().height);
+  const pinned = cards[0] && !cards[0].dataset.folderId ? [0] : [];
+  const seed = heights.reduce((sum, height) => sum + Math.round(height * 10) + 13, 0);
+  const columns = balanceColumns(heights, geo.cap, geo.gap, pinned, seed);
+  return Array.from({ length: geo.cap }, (_, c) => (columns[c] || []).map(index => cards[index]));
+}
+
+// 内容折叠只改变当前卡片的高度，原列内受影响的卡片依次让位。
+function updateCardHeight(card) {
+  if (resize || drag?.active) return;
+  capHeights([card]);
+  const slot = slots.get(card);
+  if (!slot) return;
+  const geo = gridGeometry();
+  const height = card.getBoundingClientRect().height;
+  if (Math.abs(height - slot.height) < 0.01) return;
+
+  const before = Array(geo.cap).fill(0), after = before.slice();
+  const ordered = [...slots].sort((a, b) => a[1].top - b[1].top);
+  for (const [item, at] of ordered) {
+    const end = at.col + at.span;
+    const oldFloor = Math.max(...before.slice(at.col, end)), newFloor = Math.max(...after.slice(at.col, end));
+    const top = at.top + newFloor - oldFloor;
+    const nextHeight = item === card ? height : at.height;
+    before.fill(at.top + at.height + geo.gap, at.col, end);
+    after.fill(top + nextHeight + geo.gap, at.col, end);
+    if (top !== at.top) item.style.top = top + 'px';
+    at.top = top;
+    at.height = nextHeight;
+  }
+  arranged.used = after;
+  grid.style.height = Math.max(0, Math.max(...after) - geo.gap) + 'px';
+}
+
+// 各卡片在当前宽度下的自然高度。封顶的卡片先松开再量：封顶时内容高度只能从取整的滚动尺寸推算，
+// 差的那一点会让两次量出的排布不一样（页面打开后自己跳一次，刷新前后也不同）
+function measureNatural(cards) {
+  const capped = cards.filter(card => card.classList.contains('scrolls')).map(card => {
+    const pills = card.querySelector(':scope > .card-pills');
+    return { card, pills, scrollTop: pills.scrollTop };
+  });
+  for (const { card } of capped) card.classList.remove('scrolls');
+  const heights = cards.map(card => card.getBoundingClientRect().height);
+  for (const { card } of capped) card.classList.add('scrolls');
+  for (const { pills, scrollTop } of capped) if (scrollTop) pills.scrollTop = scrollTop;
+  return heights;
+}
+
+// 在已有矩形边缘找可放入的最低位置。逐个跨过相交矩形的底边，列中间的空位也可以利用。
+function packCards(items, width, gap, fixed) {
+  const placed = fixed.slice();
+  for (const item of items) {
+    let best = null;
+    const maxLeft = Math.max(0, width - item.width);
+    const edges = new Set([0, maxLeft]);
+    for (const other of placed) {
+      edges.add(Math.max(0, Math.min(maxLeft, other.left + other.width + gap)));
+      edges.add(Math.max(0, Math.min(maxLeft, other.left - item.width - gap)));
+    }
+    for (const left of [...edges].sort((a, b) => a - b)) {
+      let top = 0;
+      for (const other of placed) {
+        if (other.top >= top + item.height + gap - 0.01) break;
+        if (left + item.width + gap > other.left + 0.01 && other.left + other.width + gap > left + 0.01) {
+          top = Math.max(top, other.top + other.height + gap);
+          if (best && top + item.height >= best.top + best.height) break;
+        }
+      }
+      if (!best || top + item.height < best.top + best.height) {
+        best = { ...item, left, top };
+      }
+      if (top === 0) break;
+    }
+    const next = placed.findIndex(other => other.top > best.top);
+    placed.splice(next < 0 ? placed.length : next, 0, best);
+  }
+  return placed;
+}
+
+// 最大高度和被卡片压住的空白都计入代价，避免只为了让列底齐而留出大洞。
+function packingCost(placed, width, gap) {
+  const bottom = Math.max(0, ...placed.map(item => item.top + item.height));
+  const edges = [...new Set(placed.flatMap(item => [item.left, item.left + item.width]))].sort((a, b) => a - b);
+  let holes = 0;
+  for (let i = 1; i < edges.length; i++) {
+    let floor = -gap;
+    for (const item of placed) {
+      if (item.left >= edges[i] || item.left + item.width <= edges[i - 1]) continue;
+      holes += (edges[i] - edges[i - 1]) * Math.max(0, item.top - floor - gap);
+      floor = item.top + item.height;
     }
   }
-  placeArranged();
-  watchLayout();
+  return bottom * width + holes;
 }
 
-// 自动排布下按当前高度重新分配各列
-function rebalance(animate) {
-  if (!arranged?.auto || drag?.active) return;
-  const cols = balancedColumns();
-  if (cols.length !== arranged.cols.length) { syncLayout(); return; } // 列数变了：连带手动排列的判断一起重来
-  const unchanged = cols.every((col, c) => col.length === arranged.cols[c].length && col.every((card, i) => card === arranged.cols[c][i]));
-  if (unchanged) return;
-  if (!animate) { arranged.cols = cols; placeArranged(); return; }
-  animMove(grid, () => { arranged.cols = cols; });
+function placePacked(cards, geo, anchor, preview = false) {
+  const width = boardWidth(geo);
+  capHeights(cards);
+  const items = cards.map(card => ({ card, width: parseFloat(card.style.width), height: card.getBoundingClientRect().height }));
+  const fixed = [];
+  const pinned = items.find(item => !item.card.dataset.folderId);
+  if (pinned && pinned.card !== anchor?.card) fixed.push({ ...pinned, left: 0, top: 0 });
+  const moving = items.find(item => item.card === anchor?.card);
+  if (moving) {
+    const step = geo.width + geo.gap;
+    const span = widthSpan(moving.width, geo);
+    const left = Math.max(0, Math.min(geo.cap - span, Math.round(anchor.left / step))) * step;
+    let top = Math.max(0, anchor.top);
+    if (pinned && pinned !== moving && left + 0.01 < pinned.width + geo.gap) top = Math.max(top, pinned.height + geo.gap);
+    fixed.push({ ...moving, left, top });
+  }
+  const free = items.filter(item => item !== pinned && item !== moving);
+  const byHeight = free.slice().sort((a, b) => b.height - a.height);
+  let placed = packCards(byHeight, width, geo.gap, fixed);
+  if (!preview) {
+    let cost = packingCost(placed, width, geo.gap);
+    for (const order of [
+      free,
+      free.slice().sort((a, b) => b.width * b.height - a.width * a.height),
+      free.slice().sort((a, b) => a.height - b.height),
+    ]) {
+      const candidate = packCards(order, width, geo.gap, fixed);
+      const nextCost = packingCost(candidate, width, geo.gap);
+      if (nextCost < cost) { placed = candidate; cost = nextCost; }
+    }
+  }
+  arranged.packed = true;
+  arranged.cols = Array.from({ length: geo.cap }, () => []);
+  slots.clear();
+  const step = geo.width + geo.gap;
+  let bottom = 0;
+  for (const item of placed) {
+    const { card, left, top, width, height } = item;
+    const col = Math.max(0, Math.min(geo.cap - 1, Math.floor((left + 0.01) / step)));
+    const end = Math.min(geo.cap, Math.ceil((left + width - 0.01) / step));
+    for (let c = col; c < end; c++) arranged.cols[c].push(card);
+    card.style.width = width + 'px';
+    card.style.left = left + 'px';
+    card.style.top = top + 'px';
+    slots.set(card, { col, span: end - col, left, top, width, height });
+    bottom = Math.max(bottom, top + height);
+  }
+  grid.style.height = bottom + 'px';
 }
 
-let balanceTimer = 0;
-// 拖动窗口的过程中只跟着变列宽，停手 200ms 后再重新均衡（带过渡）
-function scheduleBalance() {
-  clearTimeout(balanceTimer);
-  balanceTimer = setTimeout(() => { balanceTimer = 0; rebalance(true); }, 200);
-}
-
-// ResizeObserver 回调。卡片高度变了只需重新定位；容器宽度变了才值得重新分配。
-function onLayoutResize(entries) {
-  if (drag?.active) {
-    if (arranged.cols.length !== gridGeometry().cap) { cancelDrag(); syncLayout(); return; } // 列数变了，原来的落点无从谈起
+function layoutCards(preference = layoutPreference) {
+  const geo = gridGeometry(), cards = [...grid.querySelectorAll(':scope > .card')];
+  const saved = preference.columns ?? (preference.ignoreLegacy ? undefined : folderColumns[geo.cap]);
+  const widths = measureCards(cards, geo, preference);
+  const anchor = preference.anchor;
+  const anchoredCard = anchor && cards.find(card => card.dataset.folderId === anchor.id);
+  const custom = cards.some(card => Object.hasOwn(preference.spans || {}, card.dataset.folderId));
+  const wide = [...widths.values()].some(width => Math.abs(width - geo.width) > 0.01);
+  const savedIds = saved?.flat() || [];
+  const legacyWide = new Set(savedIds).size < savedIds.length;
+  if (!preference.columns && (custom || anchoredCard || wide && !legacyWide)) {
+    arranged.auto = !anchoredCard;
+    placePacked(cards, geo, anchoredCard ? { ...anchor, card: anchoredCard } : null);
+    // 老版本的像素落点只用于恢复相对顺序，再把卡片贴回各列的实际槽位。
+    if (anchoredCard) {
+      arranged.packed = false;
+      placeArranged();
+    }
+    return;
+  }
+  arranged.packed = false;
+  arranged.auto = !saved;
+  if (!saved) {
+    arranged.cols = dealSingleWidth(cards, geo);
     placeArranged();
     return;
   }
-  if (!arranged?.auto) { syncLayout(); return; } // 手动排过的，或还没接管：按保存的列分配重新定位
-  if (arranged.cols.length !== gridGeometry().cap) { syncLayout(); return; } // 列数变了：立刻重排
+
+  // 读取旧版按列保存的排序。新排序保存到当前屏幕和窗口的布局。
+  const byId = new Map(cards.map(card => [card.dataset.folderId, card]));
+  const cols = Array.from({ length: geo.cap }, () => []);
+  const placed = new Set();
+  saved.forEach((ids, c) => {
+    for (const id of c < cols.length ? ids : []) {
+      const card = byId.get(id);
+      if (card && !cols[c].includes(card)) { cols[c].push(card); placed.add(card); }
+    }
+  });
+  // 先按原列序取得兼容各列的放置顺序，再按实测宽度恢复覆盖范围。
+  const cover = covering(cols);
+  const { placed: sequence } = stackCards(cols, cover, () => 1, geo);
+  for (const col of cols) col.length = 0;
+  for (const card of cards) if (!card.dataset.folderId) {
+    placed.add(card);
+    for (const col of cols.slice(0, widthSpan(widths.get(card), geo))) col.push(card);
+  }
+  for (const [card, at] of sequence) {
+    // 旧版同步布局直接用跨列次数表示宽度。
+    const span = preference.columns ? widthSpan(widths.get(card), geo) : at.span;
+    const start = Math.min(at.col, geo.cap - span);
+    for (let c = start; c < start + span; c++) cols[c].push(card);
+  }
+  arranged.cols = cols;
   placeArranged();
+  for (const card of cards) {
+    if (placed.has(card)) continue;
+    const span = widthSpan(widths.get(card), geo);
+    let anchor = 0, lowest = Infinity;
+    for (let c = 0; c + span <= geo.cap; c++) {
+      const top = Math.max(...arranged.used.slice(c, c + span));
+      if (top < lowest) { anchor = c; lowest = top; }
+    }
+    for (let c = anchor; c < anchor + span; c++) cols[c].push(card);
+    placeArranged();
+  }
+}
+
+function syncLayout() {
+  const cards = grid.querySelectorAll(':scope > .card');
+  layoutMap?.checkContext();
+  if (state.view !== 'all' || state.query.trim() || !cards.length) {
+    if (arranged) leaveArranged(); else watchLayout();
+    return;
+  }
+  const key = currentLayoutKey();
+  if (key !== layoutKey) {
+    if (resize) stopResize();
+    if (drag?.active) cancelDrag();
+    layoutKey = key;
+    layoutPreference = readLayoutPreference(key);
+  }
+  if (drag?.active || resize) return;
+  if (!arranged) { grid.classList.add('arranged'); arranged = { cols: [], auto: true }; }
+  if (!layoutMap?.preview()) layoutCards();
+  watchLayout();
+}
+
+function refreshLayoutContext() {
+  if (arranged && currentLayoutKey() !== layoutKey) syncLayout();
+}
+let layoutResizeTimer;
+function scheduleLayoutContext() {
+  clearTimeout(layoutResizeTimer);
+  layoutResizeTimer = setTimeout(refreshLayoutContext, 120);
+}
+function onLayoutResize(entries) {
+  if (!arranged) return;
   const box = entries.find(entry => entry.target === grid)?.contentRect;
-  if (box && Math.abs(box.width - watchedWidth) > 0.5) { watchedWidth = box.width; scheduleBalance(); }
+  if (box && Math.abs(box.width - watchedWidth) > 0.5) scheduleLayoutContext();
 }
 
 function leaveArranged() {
@@ -853,15 +1193,9 @@ function leaveArranged() {
   watchLayout();
 }
 
-// 留意容器宽度（窗口缩放后要重新均衡）和卡片自身的高度变化（同一列下方的卡片要跟着移）
 function watchLayout() {
-  if (!layoutObserver) return;
-  const cards = arranged ? arranged.cols.flat() : [];
-  for (const card of watched) if (!cards.includes(card)) layoutObserver.unobserve(card);
   watchedWidth = grid.clientWidth;
-  layoutObserver.observe(grid);
-  for (const card of cards) layoutObserver.observe(card);
-  watched = cards;
+  layoutObserver?.observe(grid);
 }
 
 // ===== Drag：按住卡片标题拖动换位，落点就是松手处 =====
@@ -869,23 +1203,28 @@ function watchLayout() {
 // 最近的列，以及该列内离它最近的空隙（上一张卡片的下半段归下面的空隙）。槽位只取决于指针位置
 // 和各卡片的布局尺寸，与弹簧动画的进度无关，所以不会在两个位置之间来回抖动。
 function bindDrag() {
+  window.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || (!drag && !resize)) return;
+    e.preventDefault();
+    if (drag) abandonDrag();
+    if (resize) cancelResize();
+  });
   // 注意：不能用 elementFromPoint + pointer-events:none 的方案——
   // pointer-events:none 会隐式释放指针捕获，真实拖拽会断流。
   // 原生 dragstart（拖文字）会抢占事件流导致拖拽断流，拖拽中一律屏蔽
   window.addEventListener('dragstart', (e) => { if (drag?.active) e.preventDefault(); });
   grid.addEventListener('pointerdown', (e) => {
-    if (drag) return;
+    if (drag || resize) return;
     if (e.button !== 0) return;
-    if (e.target.closest('a, button')) return; // 药丸/按钮照常点击，不发起拖拽
+    if (e.target.closest('a, button:not(.map-jump)')) return;
     if (state.view !== 'all' || state.query.trim() || !e.target.closest('.card-head')) return;
     const card = e.target.closest('.card');
     if (!card?.dataset.folderId) return;
-    if (grid.querySelectorAll('.card[data-folder-id]').length < 2) return;
     e.preventDefault(); // 阻止文字选择/原生拖拽（链接和按钮已在前面排除，不受影响）
     const rect = card.getBoundingClientRect();
     drag = {
       card, id: e.pointerId,
-      previousOrder: folderOrder.slice(), previousColumns: folderColumns,
+      previous: layoutSnapshot(),
       startX: e.clientX, startY: e.clientY,
       lastX: e.clientX, lastY: e.clientY,
       grabX: e.clientX - rect.left, grabY: e.clientY - rect.top,
@@ -914,8 +1253,11 @@ function onDragMove(e) {
     drag.active = true;
     document.body.classList.add('drag-active');
     if (!arranged) syncLayout(); // 网格此时总是已经排好；万一没有，先按规则排
-    const col = arranged.cols.findIndex(list => list.includes(drag.card));
-    drag.slot = { col, index: arranged.cols[col].indexOf(drag.card) };
+    const { col, span } = slots.get(drag.card);
+    drag.slot = { col, at: Array.from({ length: span }, (_, j) => arranged.cols[col + j].indexOf(drag.card)) };
+    // 参照：拿掉被拖卡片后的排布。找空隙按它来——卡片在预览里让位时位置在变，不能拿当时的位置判断
+    drag.base = arranged.cols.map(list => list.filter(card => card !== drag.card));
+    drag.tops = stackCards(drag.base.map(list => list.slice()), covering(drag.base), card => slots.get(card).height, gridGeometry()).placed;
     // 接管这张卡片的位移
     springs.delete(drag.card);
     drag.card.classList.remove('springing');
@@ -949,35 +1291,53 @@ function dragFrame() {
   const box = grid.getBoundingClientRect();
   if (!overHidden) {
     const slot = dropSlot(lastX - drag.grabX - box.left, lastY - drag.grabY - box.top);
-    if (slot.col !== drag.slot.col || slot.index !== drag.slot.index) animMove(grid, () => moveCard(slot), card);
+    if (slot.col !== drag.slot.col || slot.at.join() !== drag.slot.at.join()) animMove(grid, () => moveCard(slot), card);
   }
 
   // 拖拽卡片直接跟随指针（槽位变了、页面滚动了都保持吸附）
   const at = slots.get(card);
+  const guide = $('dropGuide');
+  guide.hidden = overHidden;
+  if (!overHidden) {
+    guide.style.left = box.left + scrollX + at.left + 'px';
+    guide.style.top = box.top + scrollY + at.top + 'px';
+    guide.style.width = card.style.width;
+    guide.style.height = at.height + 'px';
+  }
   drag.tx = lastX - drag.grabX - box.left - at.left;
   drag.ty = lastY - drag.grabY - box.top - at.top;
   card.style.transform = `translate(${drag.tx}px, ${drag.ty}px)`;
 }
 
-// 卡片左上角落在 (x, y)（grid 坐标）时该插到哪个槽位
+// 卡片左上角落在 (x, y)（grid 坐标）时该插到哪个槽位：col 是它从哪一列起，at 是它在覆盖的每一列里各自的位置。
+// 按参照排布（drag.tops，拿掉被拖卡片后各卡片的位置）从上往下看：松手处过了哪张卡片的中点，就落到它下面；
+// 宽卡片在覆盖的每一列里各找各的位置。同一张卡片在参照里只有一个位置，各列的判断因此一致，不会排出互相矛盾的顺序
 function dropSlot(x, y) {
   const geo = gridGeometry();
-  const col = Math.min(arranged.cols.length - 1, Math.max(0, Math.round(x / (geo.width + geo.gap))));
-  const others = arranged.cols[col].filter(card => card !== drag.card);
-  let index = 0, top = 0;
-  for (const card of others) {
-    const height = slots.get(card).height + geo.gap;
-    if (y >= top + height / 2) index++;
-    top += height;
+  // 宽卡片从这一列起，右边还得留得出它覆盖的那几列
+  const span = slots.get(drag.card).span;
+  const col = Math.min(arranged.cols.length - span, Math.max(0, Math.round(x / (geo.width + geo.gap))));
+  const at = [];
+  for (let c = col; c < col + span; c++) {
+    const others = drag.base[c];
+    let index = 0;
+    for (const card of others) {
+      if (y < drag.tops.get(card).top + (slots.get(card).height + geo.gap) / 2) break;
+      index++;
+    }
+    // 散书签卡片固定在左上角：它在的列，第一个空隙在它下面
+    if (others[0] && !others[0].dataset.folderId) index = Math.max(index, 1);
+    at.push(index);
   }
-  // 散书签卡片固定在左上角：它在的列，第一个空隙在它下面
-  if (others[0] && !others[0].dataset.folderId) index = Math.max(index, 1);
-  return { col, index };
+  return { col, at };
 }
 
+// 显示用的排列：参照排布加上被拖卡片插在当前空隙（预览：别的卡片给它让位）
 function moveCard(slot) {
-  arranged.cols[drag.slot.col].splice(drag.slot.index, 1);
-  arranged.cols[slot.col].splice(slot.index, 0, drag.card);
+  drag.changed = true;
+  arranged.packed = false;
+  arranged.cols = drag.base.map(list => list.slice());
+  slot.at.forEach((index, j) => arranged.cols[slot.col + j].splice(index, 0, drag.card));
   drag.slot = slot;
   placeArranged();
 }
@@ -993,6 +1353,7 @@ function releaseDrag() {
   clearTimeout(d.frame);
   if (grid.hasPointerCapture(d.id)) grid.releasePointerCapture(d.id);
   sidebar.classList.remove('drag-target');
+  $('dropGuide').hidden = true;
   document.body.classList.remove('drag-active');
   return d;
 }
@@ -1016,7 +1377,6 @@ function cancelDrag() {
   const d = releaseDrag();
   d.card.classList.remove('drag-lift');
   d.card.style.transform = '';
-  folderOrder = d.previousOrder; folderColumns = d.previousColumns;
   return d;
 }
 
@@ -1029,51 +1389,168 @@ function onDragEnd(e) {
   const d = drag;
   if (d.active && e.type !== 'pointerup') { abandonDrag(); return; }
   releaseDrag();
-  if (!d.active) return; // 未超过阈值 = 普通点击
+  if (!d.active) {
+    if (e.type === 'pointerup') layoutMap.open(d.card.dataset.folderId);
+    return;
+  }
   const card = d.card;
   card.classList.remove('drag-lift');
   if (d.overHidden) { card.style.transform = ''; hideFolder(card.dataset.folderId); return; }
   // 松手：从当前指针位置弹簧归位（带轻微回弹）
   springFrom(card, d.tx, d.ty);
-  persistArrangement({ order: d.previousOrder, columns: d.previousColumns, moved: card.dataset.folderId });
+  if (d.changed) persistArrangement(d.previous, card.dataset.folderId);
 }
 
-// 保存当前的列分配（不触发整页重渲染），并把被拖的卡片在顺序里挪到新位置：放到哪张卡片下面，就排在它后面。
-// 顺序不按屏幕上"逐列读下来"的次序重写：自动排布下那个次序和用户自己的顺序差别很大，重写会让侧栏整个乱掉。
-function persistArrangement(previous) {
-  const reading = [], columns = [];
-  for (const col of arranged.cols) {
-    columns.push(col.map(card => card.dataset.folderId).filter(Boolean));
-    for (const card of col) if (card.dataset.folderId) reading.push(card.dataset.folderId);
-  }
-  const order = folderOrder.filter(id => reading.includes(id) && id !== previous.moved);
-  const at = reading.indexOf(previous.moved);
-  if (at > 0) order.splice(order.indexOf(reading[at - 1]) + 1, 0, previous.moved);
-  else if (at === 0) order.unshift(previous.moved);
+// 只移动被拖卡片在侧栏中的顺序，布局保存到当前屏幕和窗口。
+function persistArrangement(previous, moved) {
+  const reading = [...new Set(arranged.cols.flat().map(card => card.dataset.folderId).filter(Boolean))];
+  const order = folderOrder.filter(id => reading.includes(id) && id !== moved);
+  const at = reading.indexOf(moved);
+  if (at > 0) order.splice(order.indexOf(reading[at - 1]) + 1, 0, moved);
+  else if (at === 0) order.unshift(moved);
   folderOrder = [...order, ...folderOrder.filter(id => !reading.includes(id))];
-  folderColumns = { ...folderColumns, [arranged.cols.length]: columns }; // 只更新当前列数的这一份
-  arranged.auto = false; // 这个列数下从此是手动排列，不再自动均衡
-  guardedSet({ folderOrder, folderColumns });
+
+  const next = { ...layoutPreference, columns: arranged.cols.map(col => col.map(card => card.dataset.folderId).filter(Boolean)) };
+  delete next.anchor;
+  arranged.auto = false;
+  if (!writeLayoutPreference(layoutKey, next)) {
+    folderOrder = previous.order;
+    syncLayout();
+    return;
+  }
+  guardedSet({ folderOrder });
   applyFolderOrder();
   updateNav();
-  if (!sameArrangement(previous, { order: folderOrder, columns: folderColumns })) showOrderUndo(previous);
+  if (previous.order.join() !== folderOrder.join() || JSON.stringify(previous.layout.value) !== JSON.stringify(next)) showOrderUndo(previous);
 }
 
-// 阅读顺序和列分配都相同才算没变：把最后一张卡挪到别的列，阅读顺序可能不变
-function sameArrangement(a, b) {
-  return a.order.join('\0') === b.order.join('\0') && JSON.stringify(a.columns) === JSON.stringify(b.columns);
+// ===== 调宽：从左右侧边横向拖动 =====
+let resize = null;
+function bindResize() {
+  grid.addEventListener('pointerdown', e => {
+    const handle = e.target.closest('.card-resize');
+    if (!handle || !arranged || drag || resize || e.button !== 0) return;
+    const card = handle.closest('.card'), at = slots.get(card);
+    const geo = gridGeometry();
+    const fromLeft = handle.classList.contains('card-resize-start');
+    const width = parseFloat(card.style.width);
+    const fixed = fromLeft ? at.left + width : at.left;
+    const limit = fromLeft ? widthSpan(fixed, geo) : widthSpan(boardWidth(geo) - fixed, geo);
+    resize = { card, handle, id: e.pointerId, key: layoutKey, startX: e.clientX, x: e.clientX, span: widthSpan(width, geo), fixed, limit, fromLeft, top: at.top, geo, frame: 0 };
+    handle.setPointerCapture(e.pointerId);
+  });
+  grid.addEventListener('pointermove', e => {
+    if (!resize || e.pointerId !== resize.id) return;
+    resize.x = e.clientX;
+    if (!resize.frame) resize.frame = requestAnimationFrame(previewResize);
+  });
+  grid.addEventListener('pointerup', e => {
+    if (!resize || e.pointerId !== resize.id) return;
+    const active = resize;
+    active.x = e.clientX;
+    const span = pointerSpan(active);
+    stopResize();
+    if (active.key === currentLayoutKey() && span !== active.span) commitWidth(active.card, span);
+    else if (active.key !== currentLayoutKey()) syncLayout();
+    else restoreResize(active);
+  });
+  grid.addEventListener('pointercancel', cancelResize);
+  grid.addEventListener('lostpointercapture', cancelResize);
+  window.addEventListener('blur', cancelResize);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) cancelResize(); });
+
+  grid.addEventListener('dblclick', e => {
+    const handle = e.target.closest('.card-resize');
+    if (handle && arranged) commitWidth(handle.closest('.card'), null);
+  });
+  grid.addEventListener('click', e => {
+    const handle = e.target.closest('.card-resize');
+    if (handle && arranged && e.detail === 0) commitWidth(handle.closest('.card'), null);
+  });
+  grid.addEventListener('keydown', e => {
+    const handle = e.target.closest('.card-resize');
+    if (!handle || !arranged || !['ArrowLeft', 'ArrowRight', 'Enter'].includes(e.key)) return;
+    e.preventDefault();
+    const card = handle.closest('.card');
+    if (e.key === 'Enter') commitWidth(card, null);
+    else {
+      const delta = (e.key === 'ArrowRight' ? 1 : -1) * (handle.classList.contains('card-resize-start') ? -1 : 1);
+      const geo = gridGeometry();
+      const before = widthSpan(parseFloat(card.style.width), geo);
+      const span = clampSpan(before + delta, geo.cap);
+      if (span !== before) commitWidth(card, span);
+    }
+  });
+}
+function pointerSpan(active) {
+  const dx = (active.x - active.startX) * (active.fromLeft ? -1 : 1);
+  return clampSpan(Math.round(active.span + dx / (active.geo.width + active.geo.gap)), active.limit);
+}
+function previewResize() {
+  if (!resize) return;
+  resize.frame = 0;
+  const { card, fixed, fromLeft, top, geo } = resize;
+  const width = spanWidth(pointerSpan(resize), geo);
+  if (Math.abs(parseFloat(card.style.width) - width) < 0.5) return;
+  if (!resize.preview) {
+    resize.preview = { packed: arranged.packed, cols: arranged.cols, slots: new Map(slots), height: grid.style.height };
+    springs.delete(card);
+    card.style.transform = '';
+    card.style.willChange = '';
+    card.classList.remove('springing');
+    card.classList.add('settled', 'resizing');
+  }
+  card.style.width = width + 'px';
+  placePacked([...grid.querySelectorAll(':scope > .card')], geo, { card, left: fromLeft ? fixed - width : fixed, top }, true);
+}
+function stopResize() {
+  const active = resize;
+  resize = null;
+  cancelAnimationFrame(active.frame);
+  active.card.classList.remove('resizing');
+  if (active.handle.hasPointerCapture(active.id)) active.handle.releasePointerCapture(active.id);
+}
+function cancelResize(e) {
+  if (!resize || e?.pointerId !== undefined && e.pointerId !== resize.id) return;
+  const active = resize;
+  stopResize();
+  restoreResize(active);
+}
+function restoreResize(active) {
+  const preview = active.preview;
+  if (!preview) return;
+  arranged.packed = preview.packed;
+  arranged.cols = preview.cols;
+  slots.clear();
+  for (const [card, at] of preview.slots) {
+    card.style.width = spanWidth(at.span, active.geo) + 'px';
+    card.style.left = at.left + 'px';
+    card.style.top = at.top + 'px';
+    slots.set(card, at);
+  }
+  capHeights([active.card]);
+  grid.style.height = preview.height;
+}
+function commitWidth(card, span) {
+  const previous = { ...layoutSnapshot(), width: true };
+  const spans = { ...layoutPreference.spans };
+  const id = card.dataset.folderId;
+  if (span === null) {
+    if (!Object.hasOwn(spans, id) && !folderSpans[id]) return;
+    // null blocks the old synced span while returning this window to automatic width.
+    if (folderSpans[id]) spans[id] = null;
+    else delete spans[id];
+  } else {
+    if (spans[id] === span) return;
+    spans[id] = span;
+  }
+  const next = { ...layoutPreference, spans };
+  if (!Object.keys(spans).length) delete next.spans;
+  if (!writeLayoutPreference(layoutKey, next)) { syncLayout(); return; }
+  animMove(grid, syncLayout);
+  showOrderUndo(previous);
 }
 
-
-function toggleCardExpand(fid) {
-  const card = grid.querySelector(`.card[data-folder-id="${CSS.escape(fid)}"]`);
-  if (!card) return;
-  const wasExpanded = expandedCards.has(fid);
-  wasExpanded ? expandedCards.delete(fid) : expandedCards.add(fid);
-  animMove(grid, () => applyClamp(card, wasExpanded));
-  card.classList.toggle('clamped', wasExpanded);
-  saveLayoutMemory();
-}
 function subHTML(sf) {
   const collapsed = collapsedSubs.has(sf.folderId);
   const n = countAll(sf);
@@ -1095,16 +1572,14 @@ function renderAll(skipAnim) {
   if (barDirect.length) html += cardHTML({ hue: 45, name: t('card_bookmarks_bar'), count: barDirect.length, body: barDirect.map(b => pillHTML(b, t('card_bookmarks_bar'))).join('') });
   for (const g of vis) {
     const total = countAll(g);
-    const clamped = total > CAP && !expandedCards.has(g.folderId);
     html += cardHTML({
       hue: hueOf(g.folderId), name: g.folderName, count: total,
-      folderId: g.folderId, cls: clamped ? 'clamped' : '',
+      folderId: g.folderId,
       hideable: true,
-      body: groupBody(g, clamped),
+      body: groupBody(g),
     });
   }
   grid.innerHTML = html;
-  applyClampAll();
 }
 
 // --- view: 单个文件夹 ---
@@ -1114,13 +1589,12 @@ function renderFolder(fid, skipAnim) {
   const total = countAll(g);
   viewTitleEl.textContent = g.folderName;
   viewCountEl.textContent = `· ${total}`;
-  const clamped = total > CAP && !expandedCards.has(fid);
   grid.innerHTML = cardHTML({
     hue: hueOf(g.folderId), name: g.folderName, count: total,
-    folderId: g.folderId, cls: clamped ? 'clamped' : '', hideable: true,
-    body: groupBody(g, clamped),
+    folderId: g.folderId, hideable: true,
+    body: groupBody(g),
   });
-  applyClampAll();
+  capHeights([grid.firstElementChild]);
 }
 
 // --- view: 最近新增 ---
@@ -1148,17 +1622,19 @@ function searchMatches(q) {
 function selectedEngine() { return ENGINES[settings.engine] || ENGINES.google; }
 function webSearchUrl(query) { return selectedEngine().url + encodeURIComponent(query); }
 let suggestionIndex = -1;
-function showSuggestions() {
+function showSuggestions(matches) {
   const q = searchEl.value.trim().toLowerCase();
   suggestionIndex = -1;
   searchEl.removeAttribute('aria-activedescendant');
   if (!q || document.activeElement !== searchEl) { searchSuggestions.hidden = true; return; }
   const seen = new Set();
-  const hits = searchMatches(q).filter(({ b }) => {
-    if (seen.has(b.url)) return false;
-    seen.add(b.url);
-    return true;
-  }).slice(0, 8);
+  const hits = [];
+  for (const hit of matches ?? searchMatches(q)) {
+    if (seen.has(hit.b.url)) continue;
+    seen.add(hit.b.url);
+    hits.push(hit);
+    if (hits.length === 8) break;
+  }
   searchSuggestions.innerHTML = hits.length
     ? hits.map(({ b }, i) => `<a id="suggestion-${i}" class="suggestion" role="option" aria-selected="false" href="${escapeAttr(b.url)}" target="${linkTarget()}" rel="noopener noreferrer" data-url="${escapeAttr(b.url)}" data-bid="${escapeAttr(b.id)}"><span class="suggestion-name">${escapeHTML(b.title || extractDomain(b.url))}</span><span class="suggestion-domain">${escapeHTML(extractDomain(b.url))}</span></a>`).join('')
     : `<div class="suggestion-empty">${t('no_results_title')}</div><a class="suggestion-web" href="${escapeAttr(webSearchUrl(searchEl.value.trim()))}">${engineIconHTML()}<span>${t('search_press_enter')} ${escapeHTML(selectedEngine().label)} ${settings.lang === 'zh' ? '搜索网页' : 'the web'}</span><kbd>Enter</kbd></a>`;
@@ -1168,22 +1644,39 @@ function showSuggestions() {
 function moveSuggestion(step) {
   const items = [...searchSuggestions.querySelectorAll('a.suggestion')];
   if (!items.length) return;
-  suggestionIndex = (suggestionIndex + step + items.length) % items.length;
+  suggestionIndex = suggestionIndex < 0 && step < 0 ? items.length - 1 : (suggestionIndex + step + items.length) % items.length;
   items.forEach((item, i) => { item.classList.toggle('active', i === suggestionIndex); item.setAttribute('aria-selected', String(i === suggestionIndex)); });
   searchEl.setAttribute('aria-activedescendant', items[suggestionIndex].id);
   items[suggestionIndex].scrollIntoView({ block: 'nearest' });
 }
-function renderSearch(q, skipAnim) {
+const SEARCH_BATCH = 60;
+function renderSearch(q) {
   const eng = selectedEngine();
   const hits = searchMatches(q);
+  showSuggestions(hits);
   viewTitleEl.textContent = t('results_title');
   viewCountEl.textContent = `· ${hits.length}`;
   if (!hits.length) {
     grid.innerHTML = `<div class="state-hint"><span class="hint-icon">🔍</span>${t('no_results_title')} “${escapeHTML(state.query.trim())}”<br><br><a href="${escapeAttr(webSearchUrl(state.query.trim()))}" target="_self" class="empty-web-link">${engineIconHTML()}${t('search_web_with')} ${escapeHTML(eng.label)} ${settings.lang === 'zh' ? '搜索' : 'to search for'} “${escapeHTML(state.query.trim())}” →</a></div>`;
     return;
   }
-  const shown = hits.slice(0, 60);
-  grid.innerHTML = cardHTML({ hue: 210, name: t('results_title'), count: hits.length, body: shown.map(({ b, from }) => pillHTML(b, from)).join('') });
+  const batch = start => hits.slice(start, start + SEARCH_BATCH).map(({ b, from }) => pillHTML(b, from)).join('');
+  grid.innerHTML = cardHTML({ hue: 210, name: t('results_title'), count: hits.length, body: batch(0) });
+  if (hits.length <= SEARCH_BATCH) return;
+  const more = document.createElement('button');
+  more.type = 'button';
+  more.className = 'text-button search-more';
+  more.textContent = t('search_more');
+  grid.querySelector('.card-pills').append(more);
+  let offset = SEARCH_BATCH;
+  more.addEventListener('click', () => {
+    const last = more.previousElementSibling;
+    more.insertAdjacentHTML('beforebegin', batch(offset));
+    offset += SEARCH_BATCH;
+    observeFavicons(grid);
+    last.nextElementSibling.focus({ preventScroll: true });
+    more.hidden = offset >= hits.length;
+  });
 }
 
 function renderEmpty() {
@@ -1207,10 +1700,7 @@ function updateNav() {
     `<button class="f-item${state.view === 'folder:' + g.folderId && !state.query ? ' active' : ''}" data-fid="${escapeAttr(g.folderId)}"><span class="f-dot" style="--h:${hueOf(g.folderId)}"></span><span class="f-name">${escapeHTML(g.folderName)}</span><span class="f-count">${countAll(g)}</span></button>`
   ).join('');
 
-  const recentTop = recentTopBookmarks(5);
-  recentTopList.innerHTML = recentTop.length
-    ? recentTop.map(({ bookmark, count }, i) => `<div class="recent-top-row"><span class="recent-top-rank">${i + 1}</span>${pillMiniHTML(bookmark)}<span class="recent-top-count">${count}</span></div>`).join('')
-    : `<span class="recent-top-empty">${t('sec_recent_empty')}</span>`;
+  renderTop5();
 
   // 其他书签
   const hasOther = otherGroups.length || otherDirect.length;
@@ -1228,6 +1718,16 @@ function updateNav() {
   applyModules();
   updateDuplicateCount();
   observeFavicons();
+}
+function renderTop5() {
+  const recentTop = recentTopBookmarks(5);
+  recentTopList.innerHTML = recentTop.length
+    ? recentTop.map(({ bookmark, count }, i) => `<div class="recent-top-row"><span class="recent-top-rank">${i + 1}</span>${pillMiniHTML(bookmark)}<span class="recent-top-count">${count}</span></div>`).join('')
+    : `<span class="recent-top-empty">${t('sec_recent_empty')}</span>`;
+  observeFavicons(recentTopList);
+}
+function updateLinkTargets() {
+  for (const link of document.querySelectorAll('a.pill[data-url], a.suggestion[data-url]')) link.target = linkTarget();
 }
 function pillMiniHTML(b) {
   const d = extractDomain(b.url);
@@ -1249,33 +1749,29 @@ function renderHiddenSection() {
   }).join('');
 }
 
-// ===== Favicon: chrome._favicon 优先，Google s2 兜底，最后字母 =====
+// 图标仅使用浏览器本地缓存。预览和缓存未命中时直接显示文字。
 function faviconSrc(url) {
-  try { return chrome.runtime.getURL('/_favicon/?pageUrl=' + encodeURIComponent(url) + '&size=32'); }
-  catch { return 'https://www.google.com/s2/favicons?domain=' + encodeURIComponent(extractDomain(url)) + '&sz=32'; }
+  if (HAS_CHROME) {
+    try { return chrome.runtime.getURL('/_favicon/?pageUrl=' + encodeURIComponent(url) + '&size=32'); }
+    catch { /* 扩展上下文已失效 */ }
+  }
+  return 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=';
 }
-function observeFavicons() {
-  document.querySelectorAll('.bm-favicon').forEach(img => {
-    if (img.dataset.observed) return;
+function observeFavicons(root = document) {
+  root.querySelectorAll('.bm-favicon:not([data-observed])').forEach(img => {
     img.dataset.observed = '1';
-    setupFaviconFallback(img);
+    const check = () => {
+      if (img.naturalWidth > 1) return;
+      img.style.display = 'none';
+      const fallback = img.nextElementSibling;
+      if (fallback?.classList.contains('bm-fallback')) fallback.style.display = 'flex';
+    };
+    if (img.complete) check();
+    else {
+      img.addEventListener('error', check, { once: true });
+      img.addEventListener('load', check, { once: true });
+    }
   });
-}
-function setupFaviconFallback(img) {
-  const domain = img.dataset.domain, url = img.dataset.url;
-  let stage = 0;
-  const sources = [
-    faviconSrc(url),
-    'https://www.google.com/s2/favicons?domain=' + encodeURIComponent(domain) + '&sz=32',
-  ];
-  const next = () => {
-    stage++;
-    if (stage < sources.length) img.src = sources[stage];
-    else { img.style.display = 'none'; const fb = img.nextElementSibling; if (fb?.classList.contains('bm-fallback')) fb.style.display = 'flex'; }
-  };
-  const bt = setTimeout(() => { if (img.naturalWidth === 0 || img.naturalWidth < 3) next(); }, 2500);
-  img.addEventListener('error', () => { clearTimeout(bt); next(); });
-  img.addEventListener('load', () => { clearTimeout(bt); if (img.naturalWidth <= 1) next(); });
 }
 
 // ===== Clock =====
@@ -1295,14 +1791,15 @@ function updateClock() {
   const minuteChanged = updateClock._lm !== mm;
   if (settings.showSeconds || minuteChanged || !updateClock._init) {
     updateClock._init = true;
-    if (settings.clockRoll) {
-      const prev = clockEl.dataset.prev || '';
-      const lenCh = prev.length !== newStr.length;
-      let html = '';
-      for (let i = 0; i < newStr.length; i++)
-        html += `<span class="digit-char${(lenCh || i >= prev.length || prev[i] !== newStr[i]) ? ' roll' : ''}">${escapeHTML(newStr[i])}</span>`;
-      clockEl.innerHTML = html;
-    } else clockEl.textContent = newStr;
+    const prev = clockEl.dataset.prev || '';
+    clockEl.replaceChildren(...Array.from(newStr, (char, i) => {
+      const span = document.createElement('span');
+      span.className = 'digit-char';
+      if (char === ':') span.classList.add('digit-separator');
+      else if (settings.clockRoll && char !== prev[i]) span.classList.add('roll');
+      span.textContent = char;
+      return span;
+    }));
     clockEl.dataset.prev = newStr;
   }
   if (minuteChanged) {
@@ -1322,7 +1819,7 @@ function updateClock() {
 
 // ===== Settings / storage =====
 async function loadSettings() {
-  const keys = ['lang', 'theme', 'density', 'engine', 'searchOther', 'showClock', 'showSeconds', 'clockRoll', 'openInNewTab', 'hiddenFolderIds', 'folderOrder', 'folderColumns', 'pinnedUrls'];
+  const keys = ['lang', 'theme', 'density', 'engine', 'searchOther', 'showClock', 'showSeconds', 'clockRoll', 'openInNewTab', 'hiddenFolderIds', 'folderOrder', 'folderColumns', 'folderSpans', 'pinnedUrls'];
   const s = await chrome.storage.sync.get(keys);
   settings.lang = s.lang || 'zh';
   settings.theme = s.theme || 'light';
@@ -1333,8 +1830,10 @@ async function loadSettings() {
   settings.showSeconds = s.showSeconds === true;
   settings.clockRoll = s.clockRoll === true;
   settings.openInNewTab = s.openInNewTab === true;
-  folderOrder = s.folderOrder || [];
+  hiddenFolderIds = new Set(Array.isArray(s.hiddenFolderIds) ? s.hiddenFolderIds : []);
+  folderOrder = Array.isArray(s.folderOrder) ? s.folderOrder : [];
   folderColumns = readFolderColumns(s.folderColumns);
+  folderSpans = readFolderSpans(s.folderSpans);
   pinnedUrls = Array.isArray(s.pinnedUrls) ? s.pinnedUrls : [];
   langSelect.value = settings.lang;
   themeSelect.value = settings.theme;
@@ -1358,7 +1857,15 @@ async function loadSettings() {
 }
 function applyLang(lang) { settings.lang = lang; document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en'; document.title = t('tab_title'); updateClock._lm = null; updateClock(); }
 function resolveTheme() { return settings.theme === 'system' ? (systemMQ.matches ? 'dark' : 'light') : settings.theme; }
-function applyTheme() { document.body.setAttribute('data-theme', resolveTheme()); applyAppearance(); }
+function applyTheme() {
+  const theme = resolveTheme();
+  document.documentElement.dataset.theme = theme;
+  document.body.dataset.theme = theme;
+  if (!new URLSearchParams(location.search).has('theme')) {
+    try { localStorage.setItem('nookmark-startup-theme', settings.theme); } catch {}
+  }
+  applyAppearance();
+}
 // 密度会改变列宽和列数：保存的列分配可能刚好变得适用，或者不再适用
 function applyDensity() { document.body.setAttribute('data-density', settings.density); syncLayout(); }
 function onSystemThemeChange() { if (settings.theme === 'system') applyTheme(); }
@@ -1375,29 +1882,34 @@ async function saveAndFlash() {
 
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'sync') {
-    if (changes.lang) { langSelect.value = changes.lang.newValue; applyLang(changes.lang.newValue); localizeHTML(); render(true); }
+    if (changes.lang && changes.lang.newValue !== settings.lang) { langSelect.value = changes.lang.newValue; applyLang(changes.lang.newValue); localizeHTML(); render(true); }
     if (changes.theme) { settings.theme = changes.theme.newValue; themeSelect.value = settings.theme; applyTheme(); }
-    if (changes.density) { settings.density = changes.density.newValue; densitySelect.value = settings.density; applyDensity(); }
-    if (changes.engine) { settings.engine = changes.engine.newValue; engineSelect.value = settings.engine; if (state.query.trim()) { render(true); showSuggestions(); } }
-    if (changes.searchOther) { settings.searchOther = changes.searchOther.newValue; searchOtherCb.checked = settings.searchOther; if (state.query.trim()) { render(true); showSuggestions(); } }
+    if (changes.density && changes.density.newValue !== settings.density) { settings.density = changes.density.newValue; densitySelect.value = settings.density; applyDensity(); }
+    if (changes.engine && changes.engine.newValue !== settings.engine) { settings.engine = changes.engine.newValue; engineSelect.value = settings.engine; if (state.query.trim()) render(true); }
+    if (changes.searchOther && changes.searchOther.newValue !== settings.searchOther) { settings.searchOther = changes.searchOther.newValue; searchOtherCb.checked = settings.searchOther; if (state.query.trim()) render(true); }
     if (changes.showClock) { settings.showClock = changes.showClock.newValue; applyModules(); renderModuleControls(); }
     if (changes.showSeconds) { settings.showSeconds = changes.showSeconds.newValue; showSecondsCb.checked = settings.showSeconds; updateClock._init = false; updateClock(); }
     if (changes.clockRoll) { settings.clockRoll = changes.clockRoll.newValue; clockRollCb.checked = settings.clockRoll; }
-    if (changes.openInNewTab) { settings.openInNewTab = changes.openInNewTab.newValue; openNewTabCb.checked = settings.openInNewTab; render(true); }
+    if (changes.openInNewTab && changes.openInNewTab.newValue !== settings.openInNewTab) { settings.openInNewTab = changes.openInNewTab.newValue; openNewTabCb.checked = settings.openInNewTab; updateLinkTargets(); }
     if (changes.hiddenFolderIds) { hiddenFolderIds = new Set(changes.hiddenFolderIds.newValue || []); if (!echoGuard.has('hiddenFolderIds')) render(true); }
     if (changes.folderOrder) { folderOrder = changes.folderOrder.newValue || []; if (!echoGuard.has('folderOrder')) { applyFolderOrder(); render(true); } }
     if (changes.folderColumns) { folderColumns = readFolderColumns(changes.folderColumns.newValue); if (!echoGuard.has('folderColumns')) render(true); }
+    if (changes.folderSpans) { folderSpans = readFolderSpans(changes.folderSpans.newValue); if (!echoGuard.has('folderSpans')) render(true); }
     if (changes.pinnedUrls) { pinnedUrls = changes.pinnedUrls.newValue || []; if (!echoGuard.has('pinnedUrls')) updateNav(); }
   } else if (area === 'local' && (changes.clickCounts || changes.recentClicks)) {
     // 其他窗口的点击计数同步
     if (changes.clickCounts) clickCounts = changes.clickCounts.newValue || {};
-    if (changes.recentClicks) recentClicks = changes.recentClicks.newValue || {};
-    updateNav();
+    if (changes.recentClicks) {
+      recentClicks = changes.recentClicks.newValue || {};
+      renderTop5();
+    }
   }
 });
 
 // ===== i18n apply =====
 function localizeHTML() {
+  orbit?.drawStrip();
+  monthlyReviewUI?.refresh();
   document.querySelectorAll('[data-i18n]').forEach(el => {
     let key = el.dataset.i18n;
     // data-i18n 空值属性：用当前文本内容作为键名并缓存
@@ -1428,13 +1940,13 @@ function focusSearch() { if (drawer.classList.contains('open')) closeDrawer(); s
 // ===== Events =====
 function bindEvents() {
   // 侧栏导航
-  document.querySelectorAll('.nav-item').forEach(el => el.addEventListener('click', () => { state.query = ''; searchEl.value = ''; searchEl.parentElement.classList.remove('has-query'); setView(el.dataset.view); }));
+  document.querySelectorAll('.nav-item[data-view]').forEach(el => el.addEventListener('click', () => { state.query = ''; searchEl.value = ''; searchEl.parentElement.classList.remove('has-query'); setView(el.dataset.view); }));
 
   const folderClick = (e) => {
     const item = e.target.closest('[data-fid]');
     if (item) { state.query = ''; searchEl.value = ''; searchEl.parentElement.classList.remove('has-query'); setView('folder:' + item.dataset.fid); return; }
     const mini = e.target.closest('a.pill-mini');
-    if (mini) bumpCount(mini.dataset.url);
+    if (mini) orbit.follow(e, mini);
   };
   folderNav.addEventListener('click', folderClick);
   pinnedList.addEventListener('click', folderClick);
@@ -1479,6 +1991,7 @@ function bindEvents() {
       null, [pinnedUrls.includes(context.url) ? 'unpin' : 'pin', pinnedUrls.includes(context.url) ? 'unpin' : 'pin'],
       ['edit-bookmark', 'edit_bookmark'], ['move-bookmark', 'move_bookmark'],
       ['search', 'menu_search'],
+      ...(context.target && !context.target.managed ? [null, ['delete-bookmark', 'delete_bookmark']] : []),
     ];
     if (context.kind === 'folder') return [
       ['show-folder', 'menu_show_folder'],
@@ -1499,6 +2012,7 @@ function bindEvents() {
   function menuIcon(action) {
     const paths = {
       'edit-bookmark': '<path d="m15 4 5 5-11 11H4v-5zM13 6l5 5"/>',
+      'delete-bookmark': '<path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/>',
       'move-bookmark': '<path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM8 13h8m-3-3 3 3-3 3"/>',
       open: '<path d="M5 12h14m-6-6 6 6-6 6"/>',
       'open-new': '<path d="M13 5h6v6m0-6-8 8"/><path d="M19 13v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/>',
@@ -1523,14 +2037,18 @@ function bindEvents() {
     return `<span class="menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${paths[action] || ''}</svg></span>`;
   }
   document.addEventListener('contextmenu', (e) => {
+    if ($('layoutMap').open || $('orbit').open || $('organizeDialog').open || $('monthlyDialog').open || $('deleteBookmarkDialog').open) return;
     e.preventDefault();
     if (editorPending) return;
     const link = e.target.closest('a[data-url]');
     const folder = e.target.closest('.card[data-folder-id], .f-item[data-fid], .h-item-wrap[data-fid]');
     const input = e.target.closest('input[type="text"], input[type="url"], input:not([type]), textarea');
     if (link && (bookmarkNodes.has(link.dataset.bid) || urlMap.has(link.dataset.url))) {
-      const bookmark = bookmarkNodes.get(link.dataset.bid) || urlMap.get(link.dataset.url);
-      menuContext = { kind: 'link', bid: bookmark.id, url: bookmark.url, title: bookmark.title || extractDomain(bookmark.url) };
+      const target = bookmarkNodes.get(link.dataset.bid);
+      if (link.dataset.bid && target?.url !== link.dataset.url) { featureNotice('bookmark_changed'); return; }
+      const bookmark = target || urlMap.get(link.dataset.url);
+      menuContext = { kind: 'link', target, bid: bookmark.id, url: bookmark.url,
+        title: bookmark.title || extractDomain(bookmark.url), duplicateOnly: !!link.closest('.duplicate-row') };
     } else if (folder) {
       const fid = folder.dataset.folderId || folder.dataset.fid;
       const group = [...allGroups, ...otherGroups].find(item => item.folderId === fid);
@@ -1546,6 +2064,7 @@ function bindEvents() {
       : '<div class="menu-divider" role="separator"></div>').join('');
     clearTimeout(menuCloseTimer);
     linkMenu.hidden = false;
+    linkMenu.scrollTop = 0;
     linkMenu.classList.remove('open');
     const width = linkMenu.offsetWidth, height = linkMenu.offsetHeight;
     linkMenu.style.left = `${Math.max(8, Math.min(e.clientX, window.innerWidth - width - 8))}px`;
@@ -1557,7 +2076,10 @@ function bindEvents() {
     if (!action || !menuContext) return;
     const context = menuContext;
     closeMenu();
-    if (action === 'open') { bumpCount(context.url); location.href = context.url; }
+    if (action === 'open') {
+      if (/^https?:\/\//i.test(context.url)) orbit.launch([{ url: context.url }], true);
+      else { bumpCount(context.url); location.href = context.url; }
+    }
     else if (action === 'open-new') { bumpCount(context.url); window.open(context.url, '_blank', 'noopener,noreferrer'); }
     else if (action === 'copy-link') copyText(context.url);
     else if (action === 'copy-selection') copyText(context.selection);
@@ -1575,6 +2097,10 @@ function bindEvents() {
       } catch { showNotice('menu_copy_failed'); }
     }
     else if (action === 'edit-bookmark' || action === 'move-bookmark') openBookmarkEditor(context.bid, action === 'move-bookmark');
+    else if (action === 'delete-bookmark') {
+      linkMenu.hidden = true;
+      openBookmarkDeletion(context.target, context.duplicateOnly);
+    }
     else if (action === 'pin' || action === 'unpin') { togglePin(context.url); showNotice(action === 'pin' ? 'bookmark_pinned' : 'bookmark_unpinned'); }
     else if (action === 'show-folder') { state.query = ''; searchEl.value = ''; searchEl.parentElement.classList.remove('has-query'); searchSuggestions.hidden = true; setView('folder:' + context.fid); }
     else if (action === 'hide-folder') { hideFolder(context.fid); showNotice('folder_hidden'); }
@@ -1602,13 +2128,14 @@ function bindEvents() {
 
   undoButton.addEventListener('click', async () => {
     if (await undoRemovedBookmark()) return;
-    if (!undoOrder) return;
-    folderOrder = undoOrder;
-    folderColumns = undoColumns;
-    undoOrder = null; undoColumns = null;
+    if (!undoLayout || !writeLayoutPreference(undoLayout.key, undoLayout.value)) return;
+    if (undoOrder) {
+      folderOrder = undoOrder;
+      guardedSet({ folderOrder });
+    }
+    undoOrder = null; undoLayout = null;
     clearTimeout(undoTimer);
     undoToast.hidden = true;
-    guardedSet({ folderOrder, folderColumns });
     render(true);
   });
 
@@ -1617,7 +2144,7 @@ function bindEvents() {
     const rb = e.target.closest('[data-restore-id]');
     if (rb) { e.stopPropagation(); restoreFolder(rb.dataset.restoreId); return; }
     const mini = e.target.closest('a.pill-mini');
-    if (mini) { bumpCount(mini.dataset.url); return; }
+    if (mini) { orbit.follow(e, mini); return; }
     const hd = e.target.closest('.h-item');
     if (hd) {
       const wrap = hd.closest('.h-item-wrap');
@@ -1626,12 +2153,10 @@ function bindEvents() {
     }
   });
 
-  // 卡片区：点击（药丸计数 / 展开 / 隐藏 / 子分组折叠）
+  // 卡片区：点击（药丸计数 / 隐藏 / 子分组折叠）
   grid.addEventListener('click', (e) => {
     const pill = e.target.closest('a.pill');
-    if (pill) { bumpCount(pill.dataset.url); return; }
-    const tog = e.target.closest('[data-toggle-id]');
-    if (tog) { toggleCardExpand(tog.dataset.toggleId); return; }
+    if (pill) { orbit.follow(e, pill); return; }
     const hide = e.target.closest('[data-hide-id]');
     if (hide) { hideFolder(hide.dataset.hideId); return; }
     const sub = e.target.closest('.sub-head');
@@ -1642,6 +2167,7 @@ function bindEvents() {
         const collapsed = sg.classList.toggle('collapsed');
         collapsed ? collapsedSubs.add(fid) : collapsedSubs.delete(fid);
         sub.setAttribute('aria-expanded', String(!collapsed));
+        updateCardHeight(sg.closest('.card'));
       });
       saveLayoutMemory();
     }
@@ -1650,23 +2176,47 @@ function bindEvents() {
   // 卡片拖动排序。入场动画播完即固定（.settled），之后让位、换位都不会重播淡入
   grid.addEventListener('animationend', (e) => { if (e.animationName === 'fadeUp' && e.target.classList.contains('card')) e.target.classList.add('settled'); });
   bindDrag();
-  // 字体比首屏晚加载完时卡片的高度会变。趁卡片还在淡入，直接把各列重新调匀，不等缩放后那 200ms
-  document.fonts?.addEventListener('loadingdone', () => rebalance(false));
+  bindResize();
+  window.addEventListener('resize', scheduleLayoutContext);
+  window.addEventListener('focus', refreshLayoutContext);
+  window.addEventListener('storage', event => {
+    if (undoLayout && event.key === undoLayout.key) {
+      clearTimeout(undoTimer);
+      undoLayout = null; undoOrder = null;
+      undoToast.hidden = true;
+    }
+    if (event.key !== layoutKey) return;
+    layoutPreference = readLayoutPreference(layoutKey);
+    syncLayout();
+  });
+  // Chromium may move a same-size window between displays without firing resize.
+  setInterval(() => { if (!document.hidden) refreshLayoutContext(); }, 1000);
+  // 内容区的 scroll 事件不冒泡，只能在捕获阶段接住
+  grid.addEventListener('scroll', (e) => { const card = e.target.closest?.('.card'); if (card) hintScroll(card); }, true);
+  // 字体加载后按实际换行重新计算卡片尺寸。
+  document.fonts?.addEventListener('loadingdone', () => {
+    // 已限高或跨列的卡片外框可能不变，单列自然高度仍会随字体改变。
+    if (arranged) syncLayout();
+    else if (!state.query.trim() && state.view.startsWith('folder:') && grid.firstElementChild?.matches('.card')) {
+      capHeights([grid.firstElementChild]);
+    }
+  });
 
   // 搜索
   searchEl.addEventListener('input', () => {
     state.query = searchEl.value;
     searchEl.parentElement.classList.toggle('has-query', !!searchEl.value);
     render(true);
-    showSuggestions();
+    if (!state.query.trim()) searchSuggestions.hidden = true;
   });
-  searchEl.addEventListener('focus', showSuggestions);
+  searchEl.addEventListener('focus', () => showSuggestions());
   searchEl.addEventListener('blur', () => setTimeout(() => { searchSuggestions.hidden = true; }, 150));
   searchSuggestions.addEventListener('click', (e) => {
     const link = e.target.closest('a.suggestion');
-    if (link) bumpCount(link.dataset.url);
+    if (link) orbit.follow(e, link);
   });
   searchEl.addEventListener('keydown', (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.key === 'ArrowDown') { e.preventDefault(); moveSuggestion(1); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); moveSuggestion(-1); }
     else if (e.key === 'Enter') {
@@ -1687,7 +2237,17 @@ function bindEvents() {
     }
   });
   document.addEventListener('keydown', (e) => {
-    if ($('bookmarkEditor').open) return;
+    if (document.querySelector('dialog[open]') || e.target.closest('#routeTray')) return;
+    if (e.key === 'Delete' && !e.repeat && !e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+      const link = e.target.closest('a[data-bid][data-url]');
+      if (link) {
+        e.preventDefault();
+        const target = bookmarkNodes.get(link.dataset.bid);
+        if (target?.url !== link.dataset.url) { featureNotice('bookmark_changed'); return; }
+        openBookmarkDeletion(target, !!link.closest('.duplicate-row'));
+        return;
+      }
+    }
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); focusSearch(); }
     else if (e.key === '/' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName) && !$('bookmarkEditor').open) { e.preventDefault(); focusSearch(); }
   });
@@ -1699,11 +2259,11 @@ function bindEvents() {
   langSelect.addEventListener('change', () => { applyLang(langSelect.value); localizeHTML(); saveAndFlash(); render(true); });
   themeSelect.addEventListener('change', () => { settings.theme = themeSelect.value; applyTheme(); saveAndFlash(); });
   densitySelect.addEventListener('change', () => { settings.density = densitySelect.value; applyDensity(); saveAndFlash(); });
-  engineSelect.addEventListener('change', () => { settings.engine = engineSelect.value; saveAndFlash(); if (state.query.trim()) { render(true); showSuggestions(); } });
-  searchOtherCb.addEventListener('change', () => { settings.searchOther = searchOtherCb.checked; saveAndFlash(); if (state.query.trim()) { render(true); showSuggestions(); } });
+  engineSelect.addEventListener('change', () => { settings.engine = engineSelect.value; saveAndFlash(); if (state.query.trim()) render(true); });
+  searchOtherCb.addEventListener('change', () => { settings.searchOther = searchOtherCb.checked; saveAndFlash(); if (state.query.trim()) render(true); });
   showSecondsCb.addEventListener('change', () => { settings.showSeconds = showSecondsCb.checked; updateClock._init = false; saveAndFlash(); });
   clockRollCb.addEventListener('change', () => { settings.clockRoll = clockRollCb.checked; saveAndFlash(); });
-  openNewTabCb.addEventListener('change', () => { settings.openInNewTab = openNewTabCb.checked; saveAndFlash(); });
+  openNewTabCb.addEventListener('change', () => { settings.openInNewTab = openNewTabCb.checked; updateLinkTargets(); saveAndFlash(); });
 
   // 移动端侧栏
   navToggle.addEventListener('click', () => {

@@ -1,6 +1,9 @@
 // Nookmark 外观、首页布局与书签整理。
 const preferenceTexts = {
   zh: {
+    search_more: '显示更多书签',
+    bookmark_changed: '书签已在其他地方修改，请关闭后重新打开。',
+    refresh_failed: '修改已保存，但列表刷新失败，请重新加载页面。',
     settings_background: '背景与配色', settings_modules: '首页布局',
     wallpaper_mode: '背景', wallpaper_none: '默认纸面', wallpaper_solid: '纯色',
     wallpaper_dawn: '晨光', wallpaper_forest: '林间', wallpaper_dusk: '暮色', wallpaper_custom: '本地图片',
@@ -15,11 +18,16 @@ const preferenceTexts = {
     module_clock: '时钟与问候', module_navigation: '导航', module_pinned: '置顶链接', module_top: '近 7 天 Top 5',
     module_bar: '书签栏文件夹', module_other: '其他书签', module_recent: '最近新增入口',
     module_up: '上移', module_down: '下移', module_desc: '开关控制显示，箭头调整侧栏顺序。导航始终保留。',
-    remember_layout: '记住折叠状态', remember_layout_desc: '重新打开时恢复卡片、子文件夹和隐藏区的展开状态。',
+    remember_layout: '记住折叠状态', remember_layout_desc: '重新打开时恢复子文件夹和隐藏区的展开状态。',
     storage_failed: '保存失败，请检查扩展存储空间后重试。',
     nav_duplicates: '重复书签', duplicates_desc: '按完整网址检查所有文件夹。参数与页面锚点不同的链接会分别保留。',
     duplicates_empty: '没有发现重复书签', duplicates_empty_desc: '你的书签整理得很清爽。', duplicates_group: '个网址有重复',
     duplicate_remove: '删除此副本', duplicate_confirm: '确认删除', duplicate_removed: '已删除一个重复副本',
+    delete_bookmark: '删除书签', delete_bookmark_question: '删除这条书签？', bookmark_removed: '书签已删除',
+    delete_bookmark_note: '将从浏览器中删除这条书签。删除后 8 秒内可撤销。',
+    delete_bookmark_demo: '只会删除演示书签。删除后 8 秒内可撤销。',
+    delete_bookmark_failed: '删除失败，请检查书签权限后重试。', bookmark_last_copy: '只剩最后一份，已保留。',
+    restore_notice_failed: '书签已恢复，后台可能会再次整理。请检查所在目录。',
     duplicate_failed: '删除失败，请检查书签是否受管理后重试。', managed_bookmark: '受管理的书签',
     edit_bookmark: '编辑书签', move_bookmark: '移动到文件夹', bookmark_name: '名称', bookmark_url: '网址', bookmark_folder: '所在文件夹',
     cancel: '取消', save_bookmark: '保存', saving_bookmark: '保存中…', bookmark_saved: '书签已更新',
@@ -29,6 +37,9 @@ const preferenceTexts = {
     menu_text_input: '文本输入框', undo_failed: '撤销失败，请重试。',
   },
   en: {
+    search_more: 'Show more bookmarks',
+    bookmark_changed: 'This bookmark changed elsewhere. Close and reopen the editor.',
+    refresh_failed: 'Changes saved, but the list could not refresh. Reload this page.',
     settings_background: 'Background & color', settings_modules: 'Home layout',
     wallpaper_mode: 'Background', wallpaper_none: 'Default paper', wallpaper_solid: 'Solid color',
     wallpaper_dawn: 'Dawn', wallpaper_forest: 'Forest', wallpaper_dusk: 'Dusk', wallpaper_custom: 'Local image',
@@ -43,11 +54,16 @@ const preferenceTexts = {
     module_clock: 'Clock & greeting', module_navigation: 'Navigation', module_pinned: 'Pinned links', module_top: 'Last 7 days · Top 5',
     module_bar: 'Bookmarks bar folders', module_other: 'Other bookmarks', module_recent: 'Recently added shortcut',
     module_up: 'Move up', module_down: 'Move down', module_desc: 'Toggle sections and use arrows to reorder the sidebar. Navigation stays available.',
-    remember_layout: 'Remember expanded sections', remember_layout_desc: 'Restore cards, subfolders and hidden folder previews when you return.',
+    remember_layout: 'Remember expanded sections', remember_layout_desc: 'Restore subfolders and hidden folder previews when you return.',
     storage_failed: 'Could not save. Check extension storage space and try again.',
     nav_duplicates: 'Duplicates', duplicates_desc: 'Checks full URLs across all folders. Different query parameters and page anchors stay separate.',
     duplicates_empty: 'No duplicate bookmarks', duplicates_empty_desc: 'Your collection is looking tidy.', duplicates_group: 'URLs have duplicates',
     duplicate_remove: 'Delete this copy', duplicate_confirm: 'Confirm delete', duplicate_removed: 'Duplicate copy deleted',
+    delete_bookmark: 'Delete bookmark', delete_bookmark_question: 'Delete this bookmark?', bookmark_removed: 'Bookmark deleted',
+    delete_bookmark_note: 'This removes the bookmark from your browser. You can undo for 8 seconds.',
+    delete_bookmark_demo: 'This only removes the demo bookmark. You can undo for 8 seconds.',
+    delete_bookmark_failed: 'Could not delete. Check bookmark permissions and try again.', bookmark_last_copy: 'The last remaining copy was kept.',
+    restore_notice_failed: 'Bookmark restored. Check its folder as automatic filing may run again.',
     duplicate_failed: 'Could not delete. Check whether the bookmark is managed and try again.', managed_bookmark: 'Managed bookmark',
     edit_bookmark: 'Edit bookmark', move_bookmark: 'Move to folder', bookmark_name: 'Name', bookmark_url: 'URL', bookmark_folder: 'Folder',
     cancel: 'Cancel', save_bookmark: 'Save', saving_bookmark: 'Saving…', bookmark_saved: 'Bookmark updated',
@@ -68,7 +84,7 @@ const MODULE_IDS = ['clock', 'navigation', 'pinned', 'top', 'bar', 'other'];
 let appearance = { ...APPEARANCE_DEFAULTS };
 let homeLayout = { order: [...MODULE_IDS], visible: { pinned: true, top: true, bar: true, other: true, recent: true }, remember: true };
 let expandedHidden = new Set();
-let bookmarkNodes = new Map(), bookmarkFolders = [], editorBookmarkId = null;
+let bookmarkNodes = new Map(), bookmarkFolders = [], editorBookmark = null;
 let layoutSaveTimer = 0, preferenceSaveTimer = 0, featureNoticeTimer = 0;
 let removedBookmark = null, bookmarkRefreshTimer = 0;
 let bookmarkRefreshRunning = false, bookmarkRefreshAgain = false;
@@ -120,7 +136,6 @@ async function loadPreferences() {
 function restoreLayoutMemory(memory) {
   const ids = new Set(bookmarkFolders.map(folder => folder.id));
   const valid = values => new Set(Array.isArray(values) ? values.filter(id => ids.has(id)) : []);
-  expandedCards = valid(memory?.expandedCards);
   collapsedSubs = valid(memory?.collapsedSubs);
   expandedHidden = valid(memory?.expandedHidden);
 }
@@ -143,7 +158,7 @@ function saveLayoutMemory() {
   layoutSaveTimer = setTimeout(async () => {
     try {
       await chrome.storage.local.set({ layoutMemory: {
-        expandedCards: [...expandedCards], collapsedSubs: [...collapsedSubs], expandedHidden: [...expandedHidden],
+        collapsedSubs: [...collapsedSubs], expandedHidden: [...expandedHidden],
       } });
     } catch { featureNotice('storage_failed'); }
   }, 120);
@@ -313,6 +328,13 @@ function bindPreferenceEvents() {
   editor.addEventListener('cancel', e => { if (editorPending) e.preventDefault(); });
   editor.addEventListener('close', () => { document.body.appendChild(linkMenu); linkMenu.hidden = true; });
   $('bookmarkForm').addEventListener('submit', saveBookmarkEditor);
+  const deletion = $('deleteBookmarkDialog');
+  $('deleteBookmarkCancel').addEventListener('click', () => { if (!removalPending) deletion.close(); });
+  $('deleteBookmarkConfirm').addEventListener('click', confirmBookmarkDeletion);
+  deletion.addEventListener('cancel', e => { if (removalPending) e.preventDefault(); });
+  deletion.addEventListener('close', () => {
+    if (!deletion.open) deletionTarget = null;
+  });
   grid.addEventListener('click', e => {
     const button = e.target.closest('[data-delete-bookmark]');
     if (button) deleteDuplicateBookmark(button);
@@ -341,18 +363,20 @@ function bindPreferenceEvents() {
       if (!homeLayout.visible.recent && state.view === 'recent') setView('all');
     }
     if (changes.layoutMemory && homeLayout.remember) {
-      const value = changes.layoutMemory.newValue;
-      if (JSON.stringify(value) === JSON.stringify({ expandedCards: [...expandedCards], collapsedSubs: [...collapsedSubs], expandedHidden: [...expandedHidden] })) return;
+      const { collapsedSubs: folders, expandedHidden: previews } = changes.layoutMemory.newValue || {};
+      const value = { collapsedSubs: folders, expandedHidden: previews };
+      if (JSON.stringify(value) === JSON.stringify({ collapsedSubs: [...collapsedSubs], expandedHidden: [...expandedHidden] })) return;
       restoreLayoutMemory(value); render(true);
     }
   });
 }
 
 function indexBookmarkTree(tree) {
+  cachedDuplicates = null;
   bookmarkNodes = new Map(); bookmarkFolders = [];
   const walk = (nodes, parentId, path, managed) => {
     for (const node of nodes) {
-      const locked = managed || !!node.unmodifiable;
+      const locked = managed || !!node.unmodifiable || node.folderType === 'managed';
       const current = { ...node, parentId: node.parentId || parentId, path, managed: locked };
       bookmarkNodes.set(node.id, current);
       if (!node.url) {
@@ -364,21 +388,26 @@ function indexBookmarkTree(tree) {
   };
   walk(tree, null, '', false);
 }
+function applyBookmarkTree(tree) {
+  indexBookmarkTree(tree);
+  allGroups = []; barDirect = []; otherGroups = []; otherDirect = []; urlMap = new Map();
+  const roots = findRoots(tree);
+  if (roots.bar?.children) parseLevel(roots.bar.children, 'bar');
+  if (roots.other?.children) parseLevel(roots.other.children, 'other');
+  cleanupFolderOrder(); validateHiddenIds();
+  bookmarkLoadFailed = false;
+}
 async function refreshBookmarks() {
+  // 显式刷新已涵盖此前的变更，避免延迟刷新再次重绘并打断二次确认。
+  clearTimeout(bookmarkRefreshTimer);
   if (bookmarkRefreshRunning) { bookmarkRefreshAgain = true; return; }
   bookmarkRefreshRunning = true;
   try {
     do {
       bookmarkRefreshAgain = false;
       const tree = await chrome.bookmarks.getTree();
-      indexBookmarkTree(tree);
-      allGroups = []; barDirect = []; otherGroups = []; otherDirect = []; urlMap = new Map();
-      const roots = findRoots(tree);
-      if (roots.bar?.children) parseLevel(roots.bar.children, 'bar');
-      if (roots.other?.children) parseLevel(roots.other.children, 'other');
-      cleanupFolderOrder(); validateHiddenIds();
+      applyBookmarkTree(tree);
       render(true);
-      if (state.query.trim()) showSuggestions();
     } while (bookmarkRefreshAgain);
   } finally { bookmarkRefreshRunning = false; }
 }
@@ -391,16 +420,28 @@ function bindBookmarkChanges() {
   };
   for (const event of ['onCreated', 'onRemoved', 'onChanged', 'onMoved', 'onChildrenReordered', 'onImportEnded']) chrome.bookmarks[event]?.addListener(refresh);
 }
+async function refreshAfterSave() {
+  try { await refreshBookmarks(); }
+  catch { featureNotice('refresh_failed'); }
+}
+function bookmarkKey(url) {
+  try { return new URL(url).href; } catch { return url; }
+}
+function sameBookmark(a, b) {
+  return a && a.url === b.url && a.title === b.title && a.parentId === b.parentId;
+}
+let cachedDuplicates;
 function duplicateGroups() {
+  if (cachedDuplicates) return cachedDuplicates;
   const groups = new Map();
   for (const bookmark of bookmarkNodes.values()) {
     if (!bookmark.url) continue;
-    let key = bookmark.url;
-    try { key = new URL(bookmark.url).href; } catch {}
+    const key = bookmarkKey(bookmark.url);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(bookmark);
   }
-  return [...groups.entries()].filter(([, copies]) => copies.length > 1).sort((a, b) => b[1].length - a[1].length);
+  cachedDuplicates = [...groups.entries()].filter(([, copies]) => copies.length > 1).sort((a, b) => b[1].length - a[1].length);
+  return cachedDuplicates;
 }
 function updateDuplicateCount() { $('cntDuplicates').textContent = duplicateGroups().length; }
 function renderDuplicates() {
@@ -414,34 +455,117 @@ function renderDuplicates() {
   }
   grid.innerHTML = `<p class="duplicates-intro">${t('duplicates_desc')}</p>` + groups.map(([url, copies]) => `<section class="card duplicate-card" style="--h:40"><h2 class="duplicate-url" title="${escapeAttr(url)}">${escapeHTML(extractDomain(url))}<span>${copies.length}</span></h2><p class="duplicate-full-url">${escapeHTML(url)}</p><div class="duplicate-rows">${copies.map(b => `<div class="duplicate-row"><div class="duplicate-link">${pillHTML(b)}<span class="duplicate-path">${escapeHTML(b.path)}</span></div><button type="button" class="text-button delete-copy" data-delete-bookmark="${escapeAttr(b.id)}"${b.managed ? ' disabled' : ''}>${t(b.managed ? 'managed_bookmark' : 'duplicate_remove')}</button></div>`).join('')}</div></section>`).join('');
 }
+let deletionTarget = null, removalPending = false, copyConfirmation = null;
+
+function openBookmarkDeletion(bookmark, duplicateOnly = false) {
+  if (removalPending || $('deleteBookmarkDialog').open) return;
+  if (!bookmark?.url) { featureNotice('bookmark_gone'); return; }
+  if (bookmark.managed) { featureNotice('bookmark_readonly'); return; }
+  deletionTarget = { bookmark, duplicateOnly };
+  $('deleteBookmarkName').textContent = bookmark.title || extractDomain(bookmark.url);
+  $('deleteBookmarkPath').textContent = [bookmark.path, extractDomain(bookmark.url)].filter(Boolean).join(' · ');
+  $('deleteBookmarkNote').dataset.i18n = HAS_CHROME ? 'delete_bookmark_note' : 'delete_bookmark_demo';
+  $('deleteBookmarkNote').textContent = t($('deleteBookmarkNote').dataset.i18n);
+  $('deleteBookmarkError').hidden = true;
+  $('deleteBookmarkDialog').showModal();
+}
+
+async function confirmBookmarkDeletion() {
+  if (removalPending || !deletionTarget || !$('deleteBookmarkDialog').open) return;
+  const { bookmark, duplicateOnly } = deletionTarget;
+  const error = $('deleteBookmarkError');
+  error.hidden = true;
+  $('deleteBookmarkConfirm').disabled = $('deleteBookmarkCancel').disabled = true;
+  try {
+    const failure = await removeCheckedBookmark(bookmark, duplicateOnly);
+    if (!failure) $('deleteBookmarkDialog').close();
+    else {
+      error.textContent = t(failure);
+      error.hidden = false;
+    }
+  } finally {
+    $('deleteBookmarkConfirm').disabled = $('deleteBookmarkCancel').disabled = false;
+  }
+}
+
+// A duplicate list can be rebuilt while a user is deciding. Transfer the
+// confirmation only to the same, unchanged bookmark, never to a URL match.
+function drawCopyConfirmation() {
+  for (const button of grid.querySelectorAll('[data-delete-bookmark]')) {
+    const row = bookmarkNodes.get(button.dataset.deleteBookmark);
+    if (!row || row.managed) continue;
+    const armed = copyConfirmation?.id === row.id && sameBookmark(row, copyConfirmation);
+    button.toggleAttribute('data-confirm', armed);
+    button.textContent = t(armed ? 'duplicate_confirm' : 'duplicate_remove');
+  }
+}
 async function deleteDuplicateBookmark(button) {
   const bookmark = bookmarkNodes.get(button.dataset.deleteBookmark);
-  if (!bookmark || bookmark.managed) return;
-  if (!button.dataset.confirm) {
-    button.dataset.confirm = '1'; button.textContent = t('duplicate_confirm');
-    setTimeout(() => { delete button.dataset.confirm; button.textContent = t('duplicate_remove'); }, 5000);
+  if (!bookmark || bookmark.managed || removalPending) return;
+  if (!button.hasAttribute('data-confirm') || copyConfirmation?.id !== bookmark.id || !sameBookmark(bookmark, copyConfirmation)) {
+    copyConfirmation = bookmark;
+    drawCopyConfirmation();
+    setTimeout(() => {
+      if (copyConfirmation !== bookmark) return;
+      copyConfirmation = null;
+      drawCopyConfirmation();
+    }, 5000);
     return;
   }
+  copyConfirmation = null;
   button.disabled = true;
+  const failure = await removeCheckedBookmark(bookmark, true);
+  if (failure) {
+    button.disabled = false;
+    featureNotice(failure);
+    try { await refreshBookmarks(); } catch { drawCopyConfirmation(); }
+  }
+}
+
+async function removeCheckedBookmark(bookmark, duplicateOnly) {
+  if (removalPending || !bookmark.url || bookmark.managed) return 'bookmark_readonly';
+  removalPending = true;
   try {
+    if (duplicateOnly) {
+      const key = bookmarkKey(bookmark.url);
+      const hasOther = nodes => nodes.some(node => node.url
+        ? node.id !== bookmark.id && bookmarkKey(node.url) === key
+        : hasOther(node.children || []));
+      if (!hasOther(await chrome.bookmarks.getTree())) return 'bookmark_last_copy';
+    }
+    const cached = bookmarkNodes.get(bookmark.id);
+    if (!cached) return 'bookmark_gone';
+    if (cached.managed) return 'bookmark_readonly';
+    if (cached.path !== bookmark.path || !sameBookmark(cached, bookmark)) return 'bookmark_changed';
     const [latest] = await chrome.bookmarks.get(bookmark.id);
-    if (!latest?.url || latest.url !== bookmark.url) throw new Error('bookmark changed');
+    if (!latest || latest.id !== bookmark.id || !sameBookmark(latest, bookmark)) return 'bookmark_changed';
+    if (latest.unmodifiable || latest.managed) return 'bookmark_readonly';
     await chrome.bookmarks.remove(bookmark.id);
     removedBookmark = { title: latest.title, url: latest.url, parentId: latest.parentId, index: latest.index };
-    undoOrder = null; undoColumns = null; clearTimeout(undoTimer);
-    undoText.textContent = t('duplicate_removed'); undoToast.hidden = false;
+    undoOrder = null; undoLayout = null; clearTimeout(undoTimer);
+    undoText.textContent = t(duplicateOnly ? 'duplicate_removed' : 'bookmark_removed'); undoToast.hidden = false;
     undoTimer = setTimeout(() => { undoToast.hidden = true; removedBookmark = null; }, 8000);
-    await refreshBookmarks();
-  } catch { button.disabled = false; featureNotice('duplicate_failed'); }
+    await refreshAfterSave();
+    return null;
+  } catch { return 'delete_bookmark_failed'; }
+  finally { removalPending = false; }
 }
 async function undoRemovedBookmark() {
   if (!removedBookmark) return false;
   const snapshot = removedBookmark;
   undoButton.disabled = true;
   try {
-    await chrome.bookmarks.create(snapshot);
-    removedBookmark = null; clearTimeout(undoTimer); undoToast.hidden = true;
-    await refreshBookmarks();
+    const restored = await chrome.bookmarks.create(snapshot);
+    if (removedBookmark === snapshot) {
+      removedBookmark = null; clearTimeout(undoTimer); undoToast.hidden = true;
+    }
+    if (HAS_CHROME) {
+      try {
+        const response = await chrome.runtime.sendMessage({ type: 'organizer:restored', id: restored.id });
+        if (!response?.ok) featureNotice('restore_notice_failed');
+      } catch { featureNotice('restore_notice_failed'); }
+    }
+    await refreshAfterSave();
   } catch { featureNotice('undo_failed'); }
   finally { undoButton.disabled = false; }
   return true;
@@ -450,7 +574,7 @@ function openBookmarkEditor(id, moveOnly = false) {
   const bookmark = bookmarkNodes.get(id);
   if (!bookmark) { featureNotice('bookmark_gone'); return; }
   if (bookmark.managed) { featureNotice('bookmark_readonly'); return; }
-  editorBookmarkId = id;
+  editorBookmark = bookmark;
   editorMoveOnly = moveOnly;
   $('bookmarkName').disabled = moveOnly;
   $('bookmarkUrl').disabled = moveOnly;
@@ -466,11 +590,11 @@ function openBookmarkEditor(id, moveOnly = false) {
 async function saveBookmarkEditor(e) {
   e.preventDefault();
   if (editorPending) return;
-  const bookmark = bookmarkNodes.get(editorBookmarkId);
+  const bookmark = editorBookmark;
   const title = editorMoveOnly ? bookmark?.title : $('bookmarkName').value.trim();
   const url = editorMoveOnly ? bookmark?.url : $('bookmarkUrl').value.trim(), parentId = $('bookmarkFolder').value;
   const errorEl = $('editorError');
-  if (!bookmark) { errorEl.textContent = t('bookmark_gone'); errorEl.hidden = false; return; }
+  if (!bookmarkNodes.has(bookmark?.id)) { errorEl.textContent = t('bookmark_gone'); errorEl.hidden = false; return; }
   try {
     const parsed = new URL(url);
     if (!editorMoveOnly && !['https:', 'http:', 'ftp:', 'file:', 'chrome:', 'chrome-extension:', 'mailto:', 'about:'].includes(parsed.protocol)) throw new Error('invalid protocol');
@@ -480,27 +604,38 @@ async function saveBookmarkEditor(e) {
   $('editorSave').disabled = true; $('editorSave').textContent = t('saving_bookmark');
   $('editorCancel').disabled = true; $('editorClose').disabled = true;
   errorEl.hidden = true;
-  let updated = false;
+  let updated;
   try {
-    if (!editorMoveOnly) { await chrome.bookmarks.update(bookmark.id, { title, url }); updated = true; }
-    if (parentId !== bookmark.parentId) await chrome.bookmarks.move(bookmark.id, { parentId });
-    if (bookmark.url !== url && pinnedUrls.includes(bookmark.url)) {
-      pinnedUrls = [...new Set(pinnedUrls.map(item => item === bookmark.url ? url : item))];
-      guardedSet({ pinnedUrls });
+    const [latest] = await chrome.bookmarks.get(bookmark.id);
+    if (!sameBookmark(latest, bookmark)) {
+      errorEl.textContent = t('bookmark_changed'); errorEl.hidden = false; return;
     }
-    await refreshBookmarks();
-    $('bookmarkEditor').close();
-    featureNotice('bookmark_saved');
+    if (!editorMoveOnly && (title !== bookmark.title || url !== bookmark.url)) {
+      updated = await chrome.bookmarks.update(bookmark.id, { title, url });
+    }
+    if (parentId !== bookmark.parentId) await chrome.bookmarks.move(bookmark.id, { parentId });
   } catch {
     if (updated) {
-      try { await chrome.bookmarks.update(bookmark.id, { title: bookmark.title, url: bookmark.url }); } catch {}
+      try {
+        const [current] = await chrome.bookmarks.get(bookmark.id);
+        if (sameBookmark(current, updated)) await chrome.bookmarks.update(bookmark.id, { title: bookmark.title, url: bookmark.url });
+      } catch {}
     }
     errorEl.textContent = t('bookmark_failed'); errorEl.hidden = false;
     try { await refreshBookmarks(); } catch {}
+    return;
   } finally {
     editorPending = false; $('editorSave').disabled = false; $('editorSave').textContent = t('save_bookmark');
     $('editorCancel').disabled = false; $('editorClose').disabled = false;
   }
+  const savedUrl = updated?.url ?? bookmark.url;
+  if (bookmark.url !== savedUrl && pinnedUrls.includes(bookmark.url)) {
+    pinnedUrls = [...new Set(pinnedUrls.map(item => item === bookmark.url ? savedUrl : item))];
+    guardedSet({ pinnedUrls });
+  }
+  $('bookmarkEditor').close();
+  featureNotice('bookmark_saved');
+  await refreshAfterSave();
 }
 
 // 预览使用独立的本机数据，不会读写浏览器的真实书签。
@@ -533,12 +668,16 @@ async function preparePreviewBookmarks() {
   chrome.bookmarks.move = async (id, destination) => {
     const found = locate(id), target = locate(destination.parentId);
     if (!found || !target?.node.children) throw new Error('Folder not found');
-    found.nodes.splice(found.index, 1); target.node.children.push(found.node); emit('onMoved'); return record(id);
+    found.nodes.splice(found.index, 1);
+    target.node.children.splice(destination.index ?? target.node.children.length, 0, found.node);
+    emit('onMoved'); return record(id);
   };
   chrome.bookmarks.remove = async id => { const found = locate(id); if (!found) throw new Error('Bookmark not found'); found.nodes.splice(found.index, 1); emit('onRemoved'); };
   chrome.bookmarks.create = async details => {
     const target = locate(details.parentId); if (!target?.node.children) throw new Error('Folder not found');
-    const node = { id: String(Date.now()) + String(Math.floor(Math.random() * 1000)), title: details.title, url: details.url, dateAdded: Date.now() };
+    const node = { id: crypto.randomUUID(), title: details.title, dateAdded: Date.now() };
+    if (details.url) node.url = details.url;
+    else node.children = [];
     target.node.children.splice(details.index ?? target.node.children.length, 0, node); emit('onCreated'); return record(node.id);
   };
 }

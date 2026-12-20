@@ -20,7 +20,10 @@ if not esbuild:
     raise SystemExit('找不到 esbuild，请先执行 npm install。')
 
 files = [root / name for name in ['LICENSE', 'docs/THIRD_PARTY_NOTICES.md', 'manifest.json']]
-files += [path for path in sorted((root / 'extension').rglob('*')) if path.is_file()]
+# Keep the earlier serif assets in the source tree, out of new release bundles.
+legacy_fonts = {root / 'extension' / 'fonts' / filename for filename in
+                ('sourcehan-regular.woff2', 'sourcehan-semibold.woff2')}
+files += [path for path in sorted((root / 'extension').rglob('*')) if path.is_file() and path not in legacy_fonts]
 output = root / 'dist'
 output.mkdir(exist_ok=True)
 key_directory = root / '.extension-signing'

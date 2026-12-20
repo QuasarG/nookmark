@@ -8,13 +8,21 @@
 - License: SIL Open Font License 1.1, included in `extension/fonts/GLOW-SANS-OFL.txt`.
 - Converted from Glow Sans SC Normal ExtraBold OTF to WOFF2; all glyphs retained.
 
-## Source Han Serif / 思源宋体
+## Source Han Sans / 思源黑体
+
+- Files: `extension/fonts/nookmark-sans-regular.woff2`, `extension/fonts/nookmark-sans-medium.woff2`
+- Source: https://github.com/adobe-fonts/source-han-sans (SC Regular and Medium, version 2.005)
+- Copyright 2014-2025 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'.
+- License: SIL Open Font License 1.1, included in `extension/fonts/SOURCE-HAN-SANS-OFL.txt`.
+- The WOFF2 subsets use the internal family name Nookmark Sans. They cover the GB2312 core, UI characters, Latin text and punctuation. To reproduce the subsets with FontTools and Brotli, run `python3 scripts/subset_ui_fonts.py <otf-directory> <empty-output-directory>`.
+
+## Source Han Serif / 思源宋体 (legacy source files)
 
 - Files: `extension/fonts/sourcehan-regular.woff2`, `extension/fonts/sourcehan-semibold.woff2`
 - Source: https://github.com/adobe-fonts/source-han-serif
 - Copyright 2017-2022 Adobe; Reserved Font Name: Source.
 - License: SIL Open Font License 1.1, included in `extension/fonts/SOURCE-HAN-SERIF-OFL.txt`.
-- Bundled WOFF2 derivatives use the internal primary name Nookmark Serif.
+- These earlier WOFF2 derivatives use the internal primary name Nookmark Serif. Current builds omit these two fonts.
 
 The fonts retain their OFL license, including independent commercial use and
 redistribution permissions. The project license does not replace their license.

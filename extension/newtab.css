@@ -2,9 +2,7 @@
 html:not([data-ready="true"]) body { visibility: hidden; }
 html:not([data-ready="true"]) * { transition: none !important; animation: none !important; }
 
-/* Nookmark：标题使用未来荧黑，正文使用思源宋体。 */
-
-/* 字体随扩展打包，不依赖系统安装或网络。 */
+/* Bundled open fonts. Prefer the UI cuts for dense lists and mixed scripts. */
 @font-face {
   font-family: 'Glow Sans SC';
   src: url('fonts/glow-sans-sc-extrabold.woff2') format('woff2');
@@ -12,20 +10,26 @@ html:not([data-ready="true"]) * { transition: none !important; animation: none !
   font-display: swap;
 }
 @font-face {
-  font-family: 'Source Serif Sub';
-  src: url('fonts/sourcehan-regular.woff2') format('woff2');
+  font-family: 'Nookmark Sans';
+  src: url('fonts/nookmark-sans-regular.woff2') format('woff2');
   font-weight: 400;
   font-display: swap;
 }
 @font-face {
-  font-family: 'Source Serif Sub';
-  src: url('fonts/sourcehan-semibold.woff2') format('woff2');
-  font-weight: 600;
+  font-family: 'Nookmark Sans';
+  src: url('fonts/nookmark-sans-medium.woff2') format('woff2');
+  font-weight: 500;
   font-display: swap;
 }
 
 /* ===== Theme Tokens ===== */
 :root {
+  --font-system: 'Source Han Sans SC', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif;
+  --font-ui: 'Nookmark Sans', var(--font-system);
+  --font-display: 'Glow Sans SC', var(--font-ui);
+  --type-label: .875rem;
+  --type-small: .8125rem;
+  --type-caption: .75rem;
   --bg:        #f7f5f0;
   --bg-side:   #f1eee7;
   --bg-surface:#fbfaf6;
@@ -43,6 +47,7 @@ html:not([data-ready="true"]) * { transition: none !important; animation: none !
   --ring:      0 0 0 3px rgba(160, 82, 45, 0.14);
   --col-w:     330px;
   --gap:       20px;
+  --card-max-h: 480px;   /* 卡片高度上限；超过后内容在卡片里滚动（见 Arranged layout） */
   --radius:    14px;
   --radius-sm: 9px;
   --transition: 180ms ease;
@@ -81,20 +86,31 @@ html:not([data-ready="true"]) * { transition: none !important; animation: none !
 /* ===== Base ===== */
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 [hidden] { display: none !important; }
-html { font-size: 16px; }
+html {
+  font-size: 16px;
+  background: var(--bg);
+  color-scheme: light;
+}
+html[data-theme="dark"] { color-scheme: dark; }
+html[data-startup-fonts="fallback"] {
+  --font-ui: var(--font-system);
+  --font-display: var(--font-system);
+}
 
+html { scrollbar-gutter: stable; }
 body {
   min-height: 100vh;
   display: flex;
   background: var(--bg);
   color: var(--text);
-  font-family: 'Source Serif Sub', 'Source Han Serif SC', '思源宋体', 'Noto Serif CJK SC', serif;
-  font-size: 0.875rem;
+  font-family: var(--font-ui);
+  font-size: var(--type-label);
+  font-synthesis: none;
   line-height: 1.6;
   transition: background 300ms ease, color 300ms ease;
 }
 
-.display { font-family: 'Glow Sans SC', 'Source Serif Sub', 'Source Han Serif SC', serif; }
+.display { font-family: var(--font-display); font-weight: 800; }
 
 ::selection { background: var(--accent-soft); }
 
@@ -103,7 +119,8 @@ body {
 ::-webkit-scrollbar-thumb { background: var(--line); border-radius: 4px; border: 2px solid transparent; background-clip: content-box; }
 ::-webkit-scrollbar-thumb:hover { background: var(--text-3); border: 2px solid transparent; background-clip: content-box; }
 
-button { font-family: inherit; color: inherit; }
+button, input, select, textarea, kbd { font-family: inherit; }
+button { color: inherit; }
 a { color: inherit; }
 
 /* ================= Sidebar ================= */
@@ -121,18 +138,20 @@ a { color: inherit; }
   flex-direction: column;
   gap: 4px;
   transition: background 300ms ease;
-  scrollbar-width: thin;
 }
 
 .brand { padding: 0 10px 20px; border-bottom: 1px solid var(--line-soft); margin-bottom: 14px; }
 .brand-clock {
-  font-family: 'Glow Sans SC', 'Source Serif Sub', serif;
+  font-family: var(--font-display);
+  font-weight: 800;
   font-size: 2.35rem;
   line-height: 1.1;
-  letter-spacing: 0.03em;
+  white-space: nowrap;
   color: var(--text);
 }
-.brand-clock .digit-char { display: inline-block; }
+/* Glow Sans has proportional numerals. Fix every slot so rolled digits stay put. */
+.brand-clock .digit-char { display: inline-block; width: .64em; text-align: center; }
+.brand-clock .digit-separator { width: .30em; }
 .brand-clock .digit-char.roll { animation: digitRoll 300ms cubic-bezier(0.2, 0, 0.4, 1); }
 @keyframes digitRoll {
   from { transform: translateY(0.45em); opacity: 0; filter: blur(2px); }
@@ -144,8 +163,8 @@ a { color: inherit; }
   flex-direction: column;
   gap: 1px;
 }
-.brand-date { font-size: 0.78rem; color: var(--text-2); letter-spacing: 0.04em; }
-.brand-greet { font-size: 0.75rem; font-style: italic; color: var(--accent); }
+.brand-date { font-size: var(--type-small); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.brand-greet { font-size: var(--type-caption); color: var(--accent); }
 
 /* Nav & folder items */
 .nav { display: flex; flex-direction: column; gap: 2px; }
@@ -159,7 +178,8 @@ a { color: inherit; }
   border: none;
   border-radius: var(--radius-sm);
   background: transparent;
-  font-size: 0.82rem;
+  font-size: var(--type-label);
+  line-height: 1.45;
   text-align: left;
   cursor: pointer;
   transition: background var(--transition);
@@ -170,7 +190,7 @@ a { color: inherit; }
   box-shadow: var(--shadow-sm);
   border: 1px solid var(--line-soft);
   padding: 6px 9px;
-  font-weight: 600;
+  font-weight: 500;
 }
 .nav-item svg { width: 15px; height: 15px; flex-shrink: 0; color: var(--text-2); }
 .nav-item.active svg { color: var(--accent); }
@@ -201,13 +221,14 @@ a { color: inherit; }
   box-shadow: var(--shadow-sm);
   border: 1px solid var(--line-soft);
   padding: 5px 9px;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .sec-head {
   margin: 16px 10px 6px;
-  font-size: 0.66rem;
-  letter-spacing: 0.14em;
+  font-size: var(--type-caption);
+  font-weight: 500;
+  letter-spacing: .05em;
   color: var(--text-3);
   display: flex;
   align-items: center;
@@ -258,7 +279,7 @@ a { color: inherit; }
 .h-restore:hover { border-color: var(--line); color: var(--accent); background: var(--bg-surface); }
 .h-body { display: none; padding: 2px 10px 8px 26px; }
 .h-item-wrap.expanded .h-body { display: block; }
-.h-empty { font-size: 0.7rem; font-style: italic; color: var(--text-3); }
+.h-empty { font-size: var(--type-caption); color: var(--text-3); }
 
 /* Sidebar mini pills (其他书签散书签 / 隐藏文件夹预览) */
 .pill-mini {
@@ -312,17 +333,17 @@ body.clock-hidden .brand-clock, body.clock-hidden .brand-greet { display: none; 
 .nav-toggle { display: none; }
 
 .view-title {
-  font-family: 'Glow Sans SC', 'Source Serif Sub', serif;
-  font-size: 1.55rem;
-  font-weight: 400;
-  letter-spacing: 0.02em;
+  font-family: var(--font-display);
+  font-size: 1.5rem;
+  font-weight: 800;
+  letter-spacing: 0;
   line-height: 1.2;
   min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.view-count { font-size: 0.8rem; color: var(--text-3); margin-left: 10px; font-family: 'Source Serif Sub', serif; }
+.view-count { font: 400 var(--type-small)/1 var(--font-ui); font-variant-numeric: tabular-nums; color: var(--text-3); margin-left: 10px; }
 
 /* Search */
 .searchbox {
@@ -347,7 +368,7 @@ body.clock-hidden .brand-clock, body.clock-hidden .brand-greet { display: none; 
   border-radius: 10px;
   color: var(--text);
   font-family: inherit;
-  font-size: 0.82rem;
+  font-size: var(--type-label);
   outline: none;
   transition: all var(--transition);
 }
@@ -395,6 +416,8 @@ body.clock-hidden .brand-clock, body.clock-hidden .brand-greet { display: none; 
   position: fixed;
   z-index: 200;
   width: 212px;
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
   max-width: calc(100vw - 16px);
   padding: 6px;
   border: 1px solid var(--line);
@@ -417,6 +440,11 @@ body.clock-hidden .brand-clock, body.clock-hidden .brand-greet { display: none; 
 .link-menu .menu-special .menu-icon { color: var(--accent); background: var(--accent-soft); }
 .link-menu button:hover, .link-menu button:focus-visible { outline: none; background: linear-gradient(90deg, var(--accent-soft), transparent); color: var(--accent); transform: translateX(2px); }
 .link-menu button:hover .menu-icon, .link-menu button:focus-visible .menu-icon { color: var(--accent); background: var(--accent-soft); }
+.link-menu [data-menu-action="delete-bookmark"], .link-menu [data-menu-action="delete-bookmark"] .menu-icon { color: #ae3733; }
+[data-theme="dark"] .link-menu [data-menu-action="delete-bookmark"], [data-theme="dark"] .link-menu [data-menu-action="delete-bookmark"] .menu-icon { color: #ff9d93; }
+#deleteBookmarkDialog { overflow-wrap: anywhere; }
+#deleteBookmarkDialog .setting-note { margin: 0; }
+#deleteBookmarkConfirm { color: white; background: #ae3733; border-color: #ae3733; }
 [data-theme="dark"] .link-menu { box-shadow: 0 14px 38px rgba(0, 0, 0, 0.4), var(--shadow-sm); }
 .action-toast { position: fixed; z-index: 210; left: 50%; bottom: 24px; transform: translateX(-50%); padding: 7px 13px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg-surface); color: var(--text-2); box-shadow: var(--shadow-md); font-size: 0.78rem; }
 .undo-toast { position: fixed; z-index: 150; right: 24px; bottom: 24px; display: flex; align-items: center; gap: 16px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-surface); box-shadow: var(--shadow-md); }
@@ -436,12 +464,63 @@ body.clock-hidden .brand-clock, body.clock-hidden .brand-greet { display: none; 
 .masonry.arranged { position: relative; }
 .masonry.arranged > .card { position: absolute; margin: 0; }
 
+/* 高度上限：内容超过 --card-max-h 的卡片（.scrolls，由 newtab.js 按实测高度切换）停在上限，内容区在卡片里滚动。
+   标题在内容区外，不随内容滚动 */
+.masonry > .card.scrolls { display: flex; flex-direction: column; max-height: var(--card-max-h); }
+.masonry > .card.scrolls > .card-pills {
+  overflow-y: auto;
+  /* 滚动区铺满卡片的内边距：滚动条贴着卡片边缘，不占内容的宽度；上下留的 --pad 给悬停时抬起的药丸和阴影留地方。
+     内容的宽度和位置与不滚动时一致，所以开始滚动不会让内容折行或挪动 */
+  --pad: 6px;
+  margin: calc(var(--pad) * -1) calc(var(--pad-x) * -1);
+  padding: var(--pad) var(--pad-x);
+}
+/* 侧边把手只用于水平调宽，卡片底边随内容高度变化。 */
+.card-resize {
+  display: none;
+  position: absolute;
+  right: -9px;
+  top: 50%;
+  z-index: 1;
+  width: 18px;
+  height: 44px;
+  transform: translateY(-50%);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-3);
+  cursor: ew-resize;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.card-resize-start { right: auto; left: -9px; }
+.card-resize::before {
+  content: '';
+  position: absolute;
+  inset: 6px auto 6px 50%;
+  width: 3px;
+  border-radius: 2px;
+  background: currentColor;
+  transform: translateX(-50%);
+  opacity: 0.55;
+}
+.masonry.arranged > .card[data-folder-id] > .card-resize { display: block; }
+.card-resize:hover, .card-resize:focus-visible, .card.resizing > .card-resize { color: var(--accent); }
+.card-resize:hover::before, .card-resize:focus-visible::before, .card.resizing > .card-resize::before { opacity: 1; }
+.card-resize:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; border-radius: 5px; }
+.card.resizing { animation: none; }
+
+/* 滚不到头的一侧渐隐（.above / .below 由 newtab.js 随滚动位置切换）：滚动条只在滚动时出现，靠它说明那里还有内容 */
+.masonry > .card.scrolls.below > .card-pills { mask-image: linear-gradient(to bottom, #000 calc(100% - 16px), transparent); }
+.masonry > .card.scrolls.above > .card-pills { mask-image: linear-gradient(to bottom, transparent, #000 16px); }
+.masonry > .card.scrolls.above.below > .card-pills { mask-image: linear-gradient(to bottom, transparent, #000 16px, #000 calc(100% - 16px), transparent); }
+
 .state-hint {
   column-span: all;
   text-align: center;
   padding: 90px 0;
   color: var(--text-3);
-  font-style: italic;
   font-size: 0.92rem;
   animation: fadeUp 400ms ease-out both;
 }
@@ -451,11 +530,12 @@ body.clock-hidden .brand-clock, body.clock-hidden .brand-greet { display: none; 
 
 /* ===== Card ===== */
 .card {
+  --pad-x: 14px;
   break-inside: avoid;
   background: var(--card-bg);
   border: 1px solid var(--card-line);
   border-radius: var(--radius);
-  padding: 16px 14px 14px;
+  padding: 16px var(--pad-x) 14px;
   margin: 0 0 var(--gap);
   animation: fadeUp 420ms ease-out both;
   transition: box-shadow var(--transition), border-color var(--transition), background 300ms ease;
@@ -478,10 +558,11 @@ body.clock-hidden .brand-clock, body.clock-hidden .brand-greet { display: none; 
   background: var(--dot);
 }
 .card-name {
-  font-family: 'Glow Sans SC', 'Source Serif Sub', serif;
-  font-size: 1.06rem;
-  font-weight: 400;
-  letter-spacing: 0.02em;
+  font-family: var(--font-ui);
+  font-size: 1rem;
+  font-weight: 500;
+  line-height: 1.625;
+  letter-spacing: .01em;
   flex: 1;
   min-width: 0;
   white-space: nowrap;
@@ -513,21 +594,21 @@ body.clock-hidden .brand-clock, body.clock-hidden .brand-greet { display: none; 
   flex-wrap: wrap;
   gap: 8px;
 }
-.over { display: none !important; }
 
 /* ===== Pill (bookmark item) ===== */
 .pill {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   max-width: 100%;
-  padding: 5px 12px 5px 8px;
+  /* Keep the breathing room around larger type when a user increases text size. */
+  padding: .36em .7em .36em .5em;
   background: var(--pill-bg);
   border: 1px solid var(--pill-line);
   border-radius: 999px;
   text-decoration: none;
-  font-size: 0.78rem;
-  line-height: 1.5;
+  font-size: var(--type-label);
+  line-height: 1.35;
   box-shadow: var(--shadow-sm);
   transition: transform var(--transition), box-shadow var(--transition), border-color var(--transition), background 300ms ease;
 }
@@ -584,34 +665,17 @@ body.clock-hidden .brand-clock, body.clock-hidden .brand-greet { display: none; 
 .sub-chevron { flex-shrink: 0; width: 11px; height: 11px; color: var(--text-3); transform: rotate(90deg); transition: transform var(--transition); }
 .subgroup.collapsed .sub-chevron { transform: rotate(0); }
 .sub-name {
-  font-size: 0.8rem;
-  font-style: italic;
+  font-size: var(--type-small);
+  font-weight: 500;
   color: var(--text-2);
   min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.sub-count { flex-shrink: 0; font-size: 0.66rem; color: var(--text-3); }
+.sub-count { flex-shrink: 0; font-size: var(--type-caption); font-variant-numeric: tabular-nums; color: var(--text-3); }
 .sub-body { padding: 6px 0 2px 4px; }
 .subgroup.collapsed .sub-body { display: none; }
-
-/* Expand button for large cards */
-.card-more {
-  display: block;
-  width: 100%;
-  margin-top: 10px;
-  padding: 6px;
-  background: transparent;
-  border: 1px dashed var(--pill-line);
-  border-radius: 999px;
-  color: var(--text-2);
-  font-size: 0.74rem;
-  font-style: italic;
-  cursor: pointer;
-  transition: all var(--transition);
-}
-.card-more:hover { border-color: var(--dot); color: var(--accent); background: var(--pill-bg); }
 
 /* ================= Pointer Drag (FLIP 实时让位) ================= */
 .card-head { cursor: grab; touch-action: none; }
@@ -674,16 +738,16 @@ body.drag-active { cursor: grabbing; user-select: none; -webkit-user-select: non
   flex-shrink: 0;
 }
 .drawer-title {
-  font-family: 'Glow Sans SC', 'Source Serif Sub', serif;
+  font-family: var(--font-display);
   font-size: 1.3rem;
-  font-weight: 400;
+  font-weight: 800;
 }
 .drawer-body { flex: 1; overflow-y: auto; padding: 16px 22px 30px; }
 
 .drawer-group { margin-bottom: 22px; }
 .drawer-group-title {
-  font-size: 0.66rem;
-  letter-spacing: 0.14em;
+  font-weight: 500;
+  letter-spacing: .05em;
   color: var(--text-3);
   margin-bottom: 10px;
   padding-bottom: 6px;
@@ -705,7 +769,7 @@ body.drag-active { cursor: grabbing; user-select: none; -webkit-user-select: non
 .drawer-row:hover { border-color: var(--pill-line); }
 .drawer-row-info { flex: 1; min-width: 0; }
 .drawer-row-label { display: block; font-size: 0.82rem; }
-.drawer-row-desc { display: block; font-size: 0.7rem; color: var(--text-3); font-style: italic; }
+.drawer-row-desc { display: block; font-size: var(--type-caption); color: var(--text-3); }
 
 .drawer-select {
   appearance: none;
@@ -756,7 +820,6 @@ body.drag-active { cursor: grabbing; user-select: none; -webkit-user-select: non
   text-align: center;
   font-size: 0.75rem;
   color: var(--accent);
-  font-style: italic;
   opacity: 0;
   transition: opacity 300ms ease;
 }
@@ -788,9 +851,9 @@ body.drag-active { cursor: grabbing; user-select: none; -webkit-user-select: non
 
 /* ================= Density: compact ================= */
 [data-density="compact"] { --col-w: 285px; --gap: 14px; }
-[data-density="compact"] .card { padding: 12px 11px 11px; }
+[data-density="compact"] .card { --pad-x: 11px; padding: 12px var(--pad-x) 11px; }
 [data-density="compact"] .card-pills, [data-density="compact"] .sub-body { gap: 6px; }
-[data-density="compact"] .pill { padding: 3px 10px 3px 7px; font-size: 0.74rem; }
+[data-density="compact"] .pill { padding: 3px 9px 3px 7px; font-size: var(--type-small); line-height: 1.4; }
 [data-density="compact"] .view-title { font-size: 1.3rem; }
 [data-density="compact"] .main { padding: 20px 28px 60px; }
 
@@ -840,7 +903,7 @@ body.drag-active { cursor: grabbing; user-select: none; -webkit-user-select: non
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition: none !important;
   }
 }
 
@@ -952,11 +1015,10 @@ body[data-theme="dark"][data-palette="rose"] { --bg: #231b1f; --bg-side: #2b2227
 body[data-theme="dark"] { color-scheme: dark; }
 body[data-theme="light"] { color-scheme: light; }
 body.has-wallpaper .drag-hint { background: var(--bg-surface); }
-.sec-head, .drawer-group-title, .menu-title, .search-kbd, .suggestion-web kbd, .sec-hidden-count { font-size: .72rem; }
-.nav-count, .f-count, .card-count, .recent-top-rank, .recent-top-count { font-size: .7rem; }
+.drawer-group-title, .menu-title, .search-kbd, .suggestion-web kbd, .sec-hidden-count { font-size: var(--type-caption); }
+.nav-count, .f-count, .card-count, .recent-top-rank, .recent-top-count { font-size: var(--type-caption); font-weight: 400; }
 .setting-note, .drawer-row-desc { font-size: .75rem; }
 .delete-copy { font-size: .72rem; }
 .bookmark-editor { border: 0; }
 .masonry.search-results .card, .masonry .state-hint { animation: none; }
 .link-menu { z-index: 2600; }
-.display, .brand-clock, .view-title, .card-name, .drawer-title { font-size-adjust: from-font; }

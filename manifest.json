@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Nookmark",
-  "version": "2.2.0",
+  "version": "2.4.3",
   "description": "A cozy new tab for Chrome and Edge — bookmark search, pinned links, and a space of your own.",
   "icons": {
     "16": "extension/assets/icons/icon16.png",
@@ -11,8 +11,15 @@
   "permissions": [
     "bookmarks",
     "storage",
-    "favicon"
+    "favicon",
+    "alarms"
   ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*"
+  ],
+  "background": { "service_worker": "extension/organize-background.js" },
   "chrome_url_overrides": {
     "newtab": "extension/newtab.html"
   },
@@ -25,6 +32,6 @@
     }
   },
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src * data: chrome-extension:"
+    "extension_pages": "script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:"
   }
 }

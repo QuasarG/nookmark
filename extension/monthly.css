@@ -1,0 +1,66 @@
+#monthlyDigest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0 0 20px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
+  font-size: .83rem;
+}
+#monthlyDigest strong { color: var(--accent); }
+#monthlyDigest span { flex: 1 1 180px; color: var(--text-2); }
+#monthlyDismiss { border-color: transparent; }
+#monthlyDialog {
+  --monthly-pad: clamp(14px, 3vw, 28px);
+  width: min(660px, calc(100vw - 24px));
+  max-height: min(86dvh, 820px);
+  overflow: hidden;
+  margin: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+  color: var(--text);
+  box-shadow: 0 22px 70px rgb(20 18 12 / 24%);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+#monthlyDialog[open] { display: flex; flex-direction: column; }
+#monthlyDialog::backdrop { background: rgb(20 20 17 / 38%); backdrop-filter: blur(3px); }
+#monthlyDialog header, #monthlyDialog footer, .monthly-row, .monthly-row label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+#monthlyDialog header { justify-content: space-between; padding: 16px var(--monthly-pad) 8px; }
+#monthlyDialog h2 { font-size: 1.2rem; }
+#monthlyDialog button { min-height: 38px; }
+.monthly-row a, .monthly-row button { min-height: 38px; flex: none; }
+#monthlyClose { width: 38px; font-size: 1.36rem; }
+#monthlyDialog section { padding: 6px var(--monthly-pad) 16px; overflow: auto; overscroll-behavior: contain; }
+#monthlyDialog p { color: var(--text-2); font-size: .81rem; }
+#monthlyDialog #monthlyStatus { padding: 8px var(--monthly-pad); background: var(--accent-soft); color: var(--accent); }
+#monthlyList { margin: 14px 0; border-block: 1px solid var(--line); }
+.monthly-row + .monthly-row { border-top: 1px solid var(--line-soft); }
+.monthly-row label { flex: 1; min-width: 0; cursor: pointer; padding: 13px 0; font-size: .9rem; }
+.monthly-row input { flex: none; width: 17px; height: 17px; accent-color: var(--accent); cursor: pointer; }
+.monthly-row span { min-width: 0; }
+.monthly-row small { display: block; color: var(--text-3); font-size: .76rem; }
+.monthly-row :checked + span strong { color: var(--accent); }
+#monthlyDialog footer {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  border-top: 1px solid var(--line);
+  padding: 13px var(--monthly-pad);
+}
+#monthlyUndo { margin-right: auto; }
+#monthlyList .monthly-empty { margin: 22px 0; text-align: center; }
+@media (max-width: 540px) {
+  #monthlyDialog { max-height: calc(100dvh - 24px); }
+  #monthlyDialog footer, .monthly-row, .monthly-row label { gap: 8px; }
+  #monthlyDialog footer button { padding-inline: 8px; }
+  #monthlyDigest span { flex-basis: 100%; }
+}

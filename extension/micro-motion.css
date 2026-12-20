@@ -1,0 +1,91 @@
+/* Amicro-inspired timing, adapted to Nookmark's native CSS.
+   Entrance is reserved for actions the user initiated, never the first screen. */
+:root {
+  --micro-press: 85ms;
+  --micro-control: 130ms;
+  --micro-pop: 165ms;
+  --micro-panel: 225ms;
+  --micro-out: cubic-bezier(.2, .75, .25, 1);
+  --micro-in: cubic-bezier(.4, 0, .7, .2);
+}
+
+/* Keep text, icon, and click target in the same place across nav states. */
+.nav-item {
+  border: 1px solid transparent;
+  padding: 6px 9px;
+  font-weight: 500;
+  transition: background-color var(--micro-control), border-color var(--micro-control),
+    color var(--micro-control);
+}
+
+.nav-item svg { transition: color var(--micro-control); }
+
+.pill {
+  transition: background-color var(--micro-control), border-color var(--micro-control),
+    color var(--micro-control), scale var(--micro-control) var(--micro-out);
+}
+.pill:is(:hover, :active) { transform: none; }
+.pill:hover { box-shadow: var(--shadow-sm); }
+
+.icon-btn, .primary-button {
+  transition: background-color var(--micro-control), border-color var(--micro-control),
+    color var(--micro-control), scale var(--micro-control) var(--micro-out);
+}
+
+.link-menu {
+  transform: translateY(3px);
+  transition: opacity var(--micro-control) var(--micro-in),
+    transform var(--micro-control) var(--micro-in);
+}
+.link-menu.open {
+  transform: none;
+  transition-duration: var(--micro-pop);
+  transition-timing-function: var(--micro-out);
+}
+.link-menu button {
+  transition: background-color var(--micro-control), color var(--micro-control);
+}
+.link-menu button:is(:hover, :focus-visible) { transform: none; }
+
+.drawer {
+  transition: transform var(--micro-pop) var(--micro-in);
+}
+.drawer.open {
+  transition-duration: var(--micro-panel);
+  transition-timing-function: var(--micro-out);
+}
+.drawer-backdrop { transition: opacity var(--micro-pop) var(--micro-out); }
+
+:where(.pill, .icon-btn, .primary-button, .nav-item):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@keyframes micro-reveal {
+  from { opacity: .78; translate: 0 4px; }
+  to { opacity: 1; translate: 0 0; }
+}
+
+/* Same name as the existing animation-end listener; only the motion changes. */
+@keyframes fadeUp {
+  from { opacity: .82; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :is(.pill, .icon-btn, .primary-button):active:not(:disabled):not([aria-disabled="true"]) {
+    scale: .98;
+    transition-duration: var(--micro-press);
+  }
+  .card { animation-duration: var(--micro-pop); animation-timing-function: var(--micro-out); }
+  html[data-ready="true"] .search-suggestions:not([hidden]),
+  html[data-ready="true"] :is(.bookmark-editor, #organizeDialog, #monthlyDialog, #layoutMap)[open] {
+    animation: micro-reveal var(--micro-pop) var(--micro-out) both;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card,
+  :is(.bookmark-editor, #organizeDialog, #monthlyDialog, #layoutMap)[open] { animation: none; }
+  .drawer, .drawer-backdrop, .link-menu { transition: none; }
+}
