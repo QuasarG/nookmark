@@ -1,0 +1,208 @@
+diff --git a/extension/newtab.css b/extension/newtab.css
+index 64993fb427bf536f5584f5bd3ced6753deac47d8..89a1f85d697c2dac9c4979af3591d5312a30a607 100644
+--- a/extension/newtab.css
++++ b/extension/newtab.css
+@@ -24,7 +24,8 @@ html:not([data-ready="true"]) * { transition: none !important; animation: none !
+ 
+ /* ===== Theme Tokens ===== */
+ :root {
+-  --font-ui: 'Nookmark Sans', 'Source Han Sans SC', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif;
++  --font-system: 'Source Han Sans SC', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif;
++  --font-ui: 'Nookmark Sans', var(--font-system);
+   --font-display: 'Glow Sans SC', var(--font-ui);
+   --type-label: .875rem;
+   --type-small: .8125rem;
+@@ -85,7 +86,16 @@ html:not([data-ready="true"]) * { transition: none !important; animation: none !
+ /* ===== Base ===== */
+ *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+ [hidden] { display: none !important; }
+-html { font-size: 16px; }
++html {
++  font-size: 16px;
++  background: var(--bg);
++  color-scheme: light;
++}
++html[data-theme="dark"] { color-scheme: dark; }
++html[data-startup-fonts="fallback"] {
++  --font-ui: var(--font-system);
++  --font-display: var(--font-system);
++}
+ 
+ html { scrollbar-gutter: stable; }
+ body {
+diff --git a/extension/newtab.html b/extension/newtab.html
+index 7c171d260f3b88993d5ef6ff73f3981e16d09c7d..b9dc7387c4c750d305b61a790feb6b72a6b504ba 100644
+--- a/extension/newtab.html
++++ b/extension/newtab.html
+@@ -6,6 +6,8 @@
+ <meta name="viewport" content="width=device-width,initial-scale=1">
+ <title>从这里启程~</title>
+ <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
++<script src="startup-theme.js"></script>
++<link rel="preload" href="fonts/nookmark-sans-regular.woff2" as="font" type="font/woff2" crossorigin>
+ <link rel="stylesheet" href="newtab.css">
+ <link rel="stylesheet" href="layout-map.css">
+ <link rel="stylesheet" href="orbit.css">
+diff --git a/extension/newtab.js b/extension/newtab.js
+index 0ec85cb2205c0c08a6b51fe875b9adfaee6ca991..dfd84487ad0a6debbd723043815061e310416769 100644
+--- a/extension/newtab.js
++++ b/extension/newtab.js
+@@ -293,10 +293,12 @@ init().catch(err => {
+   localizeHTML();
+   startClock();
+   grid.innerHTML = `<div class="state-hint">${t("error_desc")}</div>`;
++  document.documentElement.dataset.startupFonts = "fallback";
+   document.documentElement.dataset.ready = "true";
+ });
+ async function init() {
+   ensureMock();
++  const startupFonts = loadStartupFonts();
+   installPreferenceTranslations();
+   installMapTranslations();
+   installOrbitTranslations();
+@@ -322,6 +324,13 @@ async function init() {
+   await loadPreferences();
+ 
+   render();
++  // Don't fade in the first set of cards from transparent; later views still animate.
++  grid.querySelectorAll('.card').forEach(card => card.classList.add('settled'));
++  await settleStartupFonts(startupFonts);
++  if (arranged) syncLayout();
++  else if (!state.query.trim() && state.view.startsWith('folder:') && grid.firstElementChild?.matches('.card')) {
++    capHeights([grid.firstElementChild]);
++  }
+   bindEvents();
+   layoutMap = bindLayoutMap();
+   orbit = bindOrbit();
+@@ -332,6 +341,25 @@ async function init() {
+   monthlyReviewUI = bindMonthly();
+ }
+ 
++function loadStartupFonts() {
++  if (!document.fonts?.load) return Promise.resolve(false);
++  const sample = '书签 Aa 12';
++  return Promise.all([
++    document.fonts.load('400 14px "Nookmark Sans"', sample),
++    document.fonts.load('500 16px "Nookmark Sans"', sample),
++    document.fonts.load('800 38px "Glow Sans SC"', sample),
++  ]).then(faces => faces.every(loaded => loaded.length > 0), () => false);
++}
++
++async function settleStartupFonts(startupFonts) {
++  let timer;
++  const deadline = new Promise(resolve => { timer = setTimeout(() => resolve(false), 160); });
++  const loaded = await Promise.race([startupFonts, deadline]);
++  clearTimeout(timer);
++  // A slow or broken font must not keep bookmarks hidden or cause a later reflow.
++  if (!loaded) document.documentElement.dataset.startupFonts = 'fallback';
++}
++
+ // ===== Bookmarks parsing =====
+ function findRoots(tree) {
+   let bar = null, other = null;
+@@ -1833,6 +1861,9 @@ function applyTheme() {
+   const theme = resolveTheme();
+   document.documentElement.dataset.theme = theme;
+   document.body.dataset.theme = theme;
++  if (!new URLSearchParams(location.search).has('theme')) {
++    try { localStorage.setItem('nookmark-startup-theme', settings.theme); } catch {}
++  }
+   applyAppearance();
+ }
+ // 密度会改变列宽和列数：保存的列分配可能刚好变得适用，或者不再适用
+diff --git a/extension/startup-theme.js b/extension/startup-theme.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..6562e510002b2df8f81b8af8ada08db279e9c43b
+--- /dev/null
++++ b/extension/startup-theme.js
+@@ -0,0 +1,11 @@
++// The extension CSP disallows inline scripts; run this before the stylesheets.
++(() => {
++  try {
++    const preference = localStorage.getItem('nookmark-startup-theme');
++    if (preference === 'dark' || preference === 'light' || preference === 'system') {
++      document.documentElement.dataset.theme = preference === 'system'
++        ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
++        : preference;
++    }
++  } catch {} // chrome.storage.sync still applies the definitive theme during init.
++})();
+diff --git a/tests/startup-flicker.cjs b/tests/startup-flicker.cjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..f504fa62f917d6a5fa0ac04c7fadcc91d8c37da7
+--- /dev/null
++++ b/tests/startup-flicker.cjs
+@@ -0,0 +1,73 @@
++const { test, before, after } = require('node:test');
++const assert = require('node:assert/strict');
++const { createServer } = require('node:http');
++const { readFile } = require('node:fs/promises');
++const path = require('node:path');
++const { chromium } = require('playwright');
++
++const root = path.resolve(process.env.NOOKMARK_UI || path.join(__dirname, '..', 'extension'));
++let browser, server, url;
++before(async () => {
++  server = createServer(async (request, response) => {
++    const file = path.resolve(root, '.' + new URL(request.url, 'http://localhost').pathname);
++    if (!file.startsWith(root + path.sep)) return response.writeHead(403).end();
++    try {
++      const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
++      const bytes = await readFile(file);
++      response.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream' }).end(bytes);
++    } catch { response.writeHead(404).end(); }
++  });
++  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
++  url = `http://127.0.0.1:${server.address().port}/newtab.html`;
++  browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || undefined, args: ['--no-sandbox'] });
++});
++after(async () => { await browser?.close(); await new Promise(resolve => server?.close(resolve)); });
++async function start(t, { theme, os = 'light', delayFonts = false, failFonts = false }) {
++  const page = await browser.newPage({ colorScheme: os, viewport: { width: 1280, height: 800 } });
++  t.after(() => page.close());
++  await page.addInitScript(({ theme }) => {
++    localStorage.setItem('nookmark-startup-theme', theme);
++    localStorage.setItem('nookmark-preview-storage', JSON.stringify({ sync: { theme }, local: {} }));
++    window.startupFrames = [];
++    function sample() {
++      const card = document.querySelector('.card');
++      if (document.body) {
++        const style = card && getComputedStyle(card);
++        window.startupFrames.push({
++          ready: document.documentElement.dataset.ready === 'true',
++          root: getComputedStyle(document.documentElement).backgroundColor,
++          opacity: style?.opacity,
++          animation: style?.animationName,
++          geometry: card && [card.offsetTop, card.offsetLeft, card.offsetHeight, card.offsetWidth],
++        });
++      }
++      if (window.startupFrames.length < 95) requestAnimationFrame(sample);
++    }
++    requestAnimationFrame(sample);
++  }, { theme });
++  // Make the pending paint observable while loading application state.
++  await page.route('**/newtab.js', async route => { await new Promise(r => setTimeout(r, 110)); await route.continue(); });
++  if (delayFonts || failFonts) await page.route('**/*.woff2', async route => {
++    if (delayFonts) await new Promise(r => setTimeout(r, 590));
++    if (failFonts) await route.abort(); else await route.continue();
++  });
++  await page.goto(url, { waitUntil: 'commit' });
++  await page.waitForFunction(() => window.startupFrames.filter(f => f.ready && f.geometry).length >= 42);
++  return page.evaluate(() => ({ frames: window.startupFrames, fallback: document.documentElement.dataset.startupFonts }));
++}
++for (const scenario of [
++  { name: 'dark first frame', theme: 'dark', color: 'rgb(27, 26, 23)' },
++  { name: 'explicit light overrides dark OS', theme: 'light', os: 'dark', color: 'rgb(247, 245, 240)' },
++  { name: 'system tracks dark OS', theme: 'system', os: 'dark', color: 'rgb(27, 26, 23)' },
++  { name: 'delayed fonts stay on the fallback for this tab', theme: 'dark', delayFonts: true, color: 'rgb(27, 26, 23)' },
++  { name: 'failed fonts do not keep the first screen hidden', theme: 'light', failFonts: true, color: 'rgb(247, 245, 240)' },
++]) test(scenario.name, async t => {
++  const { frames, fallback } = await start(t, scenario);
++  const visible = frames.filter(f => f.ready && f.geometry);
++  assert.equal(visible[0].animation, 'none');
++  assert.equal(visible[0].opacity, '1');
++  assert.ok(frames.some(f => !f.ready), 'sampled the initial unready canvas');
++  assert.ok(frames.every(f => f.root === scenario.color), 'canvas color remained stable');
++  assert.equal(new Set(visible.map(f => JSON.stringify(f.geometry))).size, 1);
++  if (scenario.delayFonts || scenario.failFonts) assert.equal(fallback, 'fallback');
++});
