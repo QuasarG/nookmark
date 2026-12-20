@@ -31,15 +31,14 @@ index 64993fb427bf536f5584f5bd3ced6753deac47d8..89a1f85d697c2dac9c4979af3591d531
  html { scrollbar-gutter: stable; }
  body {
 diff --git a/extension/newtab.html b/extension/newtab.html
-index 7c171d260f3b88993d5ef6ff73f3981e16d09c7d..b9dc7387c4c750d305b61a790feb6b72a6b504ba 100644
+index 7c171d260f3b88993d5ef6ff73f3981e16d09c7d..338c6ac24eb69a3716a9cfc7ea47fcddb2ab3e19 100644
 --- a/extension/newtab.html
 +++ b/extension/newtab.html
-@@ -6,6 +6,8 @@
+@@ -6,6 +6,7 @@
  <meta name="viewport" content="width=device-width,initial-scale=1">
  <title>从这里启程~</title>
  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
 +<script src="startup-theme.js"></script>
-+<link rel="preload" href="fonts/nookmark-sans-regular.woff2" as="font" type="font/woff2" crossorigin>
  <link rel="stylesheet" href="newtab.css">
  <link rel="stylesheet" href="layout-map.css">
  <link rel="stylesheet" href="orbit.css">
