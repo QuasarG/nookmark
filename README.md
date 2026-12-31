@@ -18,7 +18,7 @@
 
 <a href="https://microsoftedge.microsoft.com/addons/detail/eecfegompjhljnoehmmoleiglhkhmdho"><img src="docs/images/install-edge.svg" width="255" alt="Microsoft Edge 扩展商店安装"></a>
 &nbsp;
-<a href="https://github.com/QuasarG/nookmark/releases/latest"><img src="docs/images/install-releases.svg" width="255" alt="GitHub Releases 下载 CRX 或 ZIP"></a>
+<a href="https://github.com/QuasarG/nookmark/releases/latest"><img src="docs/images/install-releases.svg" width="255" alt="Chrome · GitHub Releases 下载 CRX 或 ZIP"></a>
 
 [快速安装](#快速安装) · [功能地图](#功能地图) · [使用指南](#使用指南) · [隐私与权限](#隐私与权限) · [反馈问题](https://github.com/QuasarG/nookmark/issues)
 
@@ -54,8 +54,8 @@ Nookmark 是面向桌面 Chrome 和 Microsoft Edge 的新标签页扩展。它�
 
 | 浏览器 | 推荐方式 |
 | :-- | :-- |
-| **Microsoft Edge** | [在 Edge Add-ons 安装](https://microsoftedge.microsoft.com/addons/detail/eecfegompjhljnoehmmoleiglhkhmdho)。已在商店上架，商店版本与 GitHub Release 可能不同。 |
-| **Google Chrome** | 暂未上架 Chrome 网上应用店。[GitHub Releases](https://github.com/QuasarG/nookmark/releases/latest) 提供签名 CRX（推荐）和 ZIP 两种安装包；CRX 安装受限时使用 ZIP。 |
+| <img src="docs/images/edge-logo.svg" width="20" height="20" alt=""> **Microsoft Edge** | [在 Edge Add-ons 安装](https://microsoftedge.microsoft.com/addons/detail/eecfegompjhljnoehmmoleiglhkhmdho)。已在商店上架，商店版本与 GitHub Release 可能不同。 |
+| <img src="docs/images/chrome-logo.svg" width="20" height="20" alt=""> **Google Chrome** | 暂未上架 Chrome 网上应用店。[GitHub Releases](https://github.com/QuasarG/nookmark/releases/latest) 提供签名 CRX（推荐）和 ZIP 两种安装包；CRX 安装受限时使用 ZIP。 |
 | **其他 Chromium 浏览器** | 可尝试相同 ZIP 加载方式，未逐一验证兼容性。 |
 
 ### 方式一 · 签名 CRX（推荐）
@@ -317,3 +317,5 @@ nookmark/
 [下载](https://github.com/QuasarG/nookmark/releases/latest) · [English](README.en.md) · [反馈](https://github.com/QuasarG/nookmark/issues)
 
 </div>
+
+<!-- Browser marks are for identification only. Edge and Chrome source: https://github.com/alrra/browser-logos (src/edge/edge.svg, src/chrome/chrome.svg). GitHub mark source: https://github.com/devicons/devicon/blob/master/icons/github/github-original.svg. All marks belong to their respective owners. -->

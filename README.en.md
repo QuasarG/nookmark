@@ -18,7 +18,7 @@ A search-first bookmark workspace that replaces your desktop browser's new tab.
 
 <a href="https://microsoftedge.microsoft.com/addons/detail/eecfegompjhljnoehmmoleiglhkhmdho"><img src="docs/images/install-edge.svg" width="255" alt="Install from Microsoft Edge Add-ons"></a>
 &nbsp;
-<a href="https://github.com/QuasarG/nookmark/releases/latest"><img src="docs/images/install-releases.svg" width="255" alt="Download ZIP or CRX from GitHub Releases"></a>
+<a href="https://github.com/QuasarG/nookmark/releases/latest"><img src="docs/images/install-releases.svg" width="255" alt="Chrome · Download CRX or ZIP from GitHub Releases"></a>
 
 [Installation](#installation) · [Features](#features) · [User guide](#user-guide) · [Privacy](#privacy-and-permissions) · [Report an issue](https://github.com/QuasarG/nookmark/issues)
 
@@ -54,8 +54,8 @@ Nookmark replaces the desktop Chrome and Microsoft Edge new tab with a workspace
 
 | Browser | Recommended installation |
 | :-- | :-- |
-| **Microsoft Edge** | [Install from Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/eecfegompjhljnoehmmoleiglhkhmdho). The store listing is published; its version may differ from GitHub Releases. |
-| **Google Chrome** | Not currently listed in the Chrome Web Store. [GitHub Releases](https://github.com/QuasarG/nookmark/releases/latest) provides a signed CRX package (recommended) and a ZIP package as a fallback where CRX installation is restricted. |
+| <img src="docs/images/edge-logo.svg" width="20" height="20" alt=""> **Microsoft Edge** | [Install from Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/eecfegompjhljnoehmmoleiglhkhmdho). The store listing is published; its version may differ from GitHub Releases. |
+| <img src="docs/images/chrome-logo.svg" width="20" height="20" alt=""> **Google Chrome** | Not currently listed in the Chrome Web Store. [GitHub Releases](https://github.com/QuasarG/nookmark/releases/latest) provides a signed CRX package (recommended) and a ZIP package as a fallback where CRX installation is restricted. |
 | **Other Chromium browsers** | Try the same ZIP workflow; individual compatibility has not been verified. |
 
 ### Option 1 · Signed CRX (recommended)
@@ -313,3 +313,5 @@ The project is open source under the **[GNU General Public License v3.0 only (GP
 [Download](https://github.com/QuasarG/nookmark/releases/latest) · [简体中文](README.md) · [Feedback](https://github.com/QuasarG/nookmark/issues)
 
 </div>
+
+<!-- Browser marks are for identification only. Edge and Chrome source: https://github.com/alrra/browser-logos (src/edge/edge.svg, src/chrome/chrome.svg). GitHub mark source: https://github.com/devicons/devicon/blob/master/icons/github/github-original.svg. All marks belong to their respective owners. -->
