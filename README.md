@@ -18,7 +18,7 @@
 
 <a href="https://microsoftedge.microsoft.com/addons/detail/eecfegompjhljnoehmmoleiglhkhmdho"><img src="docs/images/install-edge.svg" width="255" alt="Microsoft Edge 扩展商店安装"></a>
 &nbsp;
-<a href="https://github.com/QuasarG/nookmark/releases/latest"><img src="docs/images/install-releases.svg" width="255" alt="GitHub Releases 手动下载 ZIP 或 CRX"></a>
+<a href="https://github.com/QuasarG/nookmark/releases/latest"><img src="docs/images/install-releases.svg" width="255" alt="GitHub Releases 下载 CRX 或 ZIP"></a>
 
 [快速安装](#快速安装) · [功能地图](#功能地图) · [使用指南](#使用指南) · [隐私与权限](#隐私与权限) · [反馈问题](https://github.com/QuasarG/nookmark/issues)
 
@@ -55,28 +55,33 @@ Nookmark 是面向桌面 Chrome 和 Microsoft Edge 的新标签页扩展。它�
 | 浏览器 | 推荐方式 |
 | :-- | :-- |
 | **Microsoft Edge** | [在 Edge Add-ons 安装](https://microsoftedge.microsoft.com/addons/detail/eecfegompjhljnoehmmoleiglhkhmdho)。已在商店上架，商店版本与 GitHub Release 可能不同。 |
-| **Google Chrome** | 暂未上架 Chrome 网上应用店。打开 [GitHub Releases](https://github.com/QuasarG/nookmark/releases/latest) 下载扩展 ZIP，按下面步骤手动加载。 |
+| **Google Chrome** | 暂未上架 Chrome 网上应用店。[GitHub Releases](https://github.com/QuasarG/nookmark/releases/latest) 提供签名 CRX 和 ZIP 两种安装包；普通 Chrome 推荐手动加载 ZIP。 |
 | **其他 Chromium 浏览器** | 可尝试相同 ZIP 加载方式，未逐一验证兼容性。 |
 
-### Chrome / Edge · 手动加载 ZIP（推荐）
+### 方式一 · 签名 CRX（支持商店外安装的浏览器）
 
-1. 在 [GitHub Releases](https://github.com/QuasarG/nookmark/releases/latest) 的 **Assets（资源）** 中下载扩展 ZIP（如 `nookmark-2.4.4.zip`），**不是** GitHub 自动生成的 Source code ZIP。
-2. 将文件解压到一个长期保留的文件夹。
-3. 地址栏打开 `chrome://extensions`（Edge 为 `edge://extensions`），开启 **开发者模式**，点击 **加载已解压的扩展程序**。
-4. 选择包含 `manifest.json` 的文件夹，打开新的标签页。若出现新标签页更改提示，选择保留更改即可。
+[GitHub Releases](https://github.com/QuasarG/nookmark/releases/latest) **提供签名 CRX 安装包**（如 `nookmark-2.4.4.crx`），无需解压。
 
-无需 Node.js、API Key 或 Nookmark 账号；只有使用 AI 整理时才需要配置自己的模型服务。
+1. 下载 CRX，打开 `chrome://extensions`（Edge 为 `edge://extensions`）。
+2. 开启开发者模式，将 CRX 拖入扩展管理页面；若浏览器允许安装，确认添加即可。
+3. 打开新标签页，开始使用 Nookmark。
 
-### CRX（可选）
+普通 Windows / macOS Chrome 会限制商店外 CRX 安装。如果浏览器不允许添加，请直接使用下面的 ZIP 方式，不需要关闭安全保护。详见 [Chrome 官方分发说明](https://developer.chrome.com/docs/extensions/how-to/distribute)。
 
-Release 若附有 `.crx`，受支持的浏览器和发行环境可以尝试在扩展管理页面安装该签名包。普通 Windows / macOS Chrome 会限制商店外 CRX 安装；建议直接使用 ZIP，不需要关闭任何安全保护。详见 [Chrome 官方分发说明](https://developer.chrome.com/docs/extensions/how-to/distribute) 与 [Edge 官方手动安装说明](https://learn.microsoft.com/en-us/microsoft-edge/extensions/getting-started/extension-sideloading)。
+### 方式二 · 手动加载 ZIP（推荐，Chrome 通用）
+
+1. 在 [GitHub Releases](https://github.com/QuasarG/nookmark/releases/latest) 的 **Assets（资源）** 中下载扩展 ZIP（如 `nookmark-2.4.4.zip`，**不是** Source code ZIP），解压到长期保留的文件夹。
+2. 打开 `chrome://extensions`（Edge 为 `edge://extensions`），开启 **开发者模式**，点击 **加载已解压的扩展程序**。
+3. 选择包含 `manifest.json` 的文件夹，打开新标签页。若出现新标签页更改提示，选择保留更改即可。
+
+无需 Node.js、API Key 或 Nookmark 账号；只有使用 AI 整理时才需要配置自己的模型服务。详见 [Edge 官方手动安装说明](https://learn.microsoft.com/en-us/microsoft-edge/extensions/getting-started/extension-sideloading)。
 
 ### 更新与迁移
 
 - **Edge 商店版：** 通过 Edge 的扩展更新机制获取商店已发布版本。
 - **手动 ZIP / CRX：** 无 Nookmark 自建自动更新服务。下载新版，ZIP 用户替换原目录内的文件后点击「重新加载」，CRX 用户在支持的环境中安装新版签名包。
 - 不要先卸载旧扩展。移除扩展可能清除本地偏好与壁纸；商店、解压版与 CRX 的扩展 ID 也可能不同，其本地设置不会自动互通。
-- Release 若提供 `SHA256SUMS.txt`，可用 `sha256sum -c --ignore-missing SHA256SUMS.txt` 核对下载文件（需先下载校验清单及相应文件）。
+- Release 同时提供 `SHA256SUMS.txt`，可用 `sha256sum -c --ignore-missing SHA256SUMS.txt` 核对下载文件（需先下载校验清单及相应文件）。
 
 ## 功能地图
 

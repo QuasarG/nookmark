@@ -55,28 +55,33 @@ Nookmark replaces the desktop Chrome and Microsoft Edge new tab with a workspace
 | Browser | Recommended installation |
 | :-- | :-- |
 | **Microsoft Edge** | [Install from Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/eecfegompjhljnoehmmoleiglhkhmdho). The store listing is published; its version may differ from GitHub Releases. |
-| **Google Chrome** | Not currently listed in the Chrome Web Store. Download the extension ZIP from [GitHub Releases](https://github.com/QuasarG/nookmark/releases/latest) and load it manually below. |
+| **Google Chrome** | Not currently listed in the Chrome Web Store. [GitHub Releases](https://github.com/QuasarG/nookmark/releases/latest) provides signed CRX and ZIP packages. For regular Chrome, the unpacked ZIP method is recommended. |
 | **Other Chromium browsers** | Try the same ZIP workflow; individual compatibility has not been verified. |
 
-### Chrome / Edge · Load unpacked (recommended)
+### Option 1 · Signed CRX (supported environments)
 
-1. Under **Assets** on [GitHub Releases](https://github.com/QuasarG/nookmark/releases/latest), download the extension ZIP (for example, `nookmark-2.4.4.zip`), **not** GitHub's automatically generated Source code ZIP.
-2. Extract it to a permanent folder.
-3. Open `chrome://extensions` in Chrome or `edge://extensions` in Edge. Enable **Developer mode**, then choose **Load unpacked**.
-4. Select the folder containing `manifest.json` and open a new tab. If the browser asks about the new-tab change, choose to keep it.
+[GitHub Releases](https://github.com/QuasarG/nookmark/releases/latest) **provides a signed CRX package** (for example, `nookmark-2.4.4.crx`), with no extraction needed.
 
-No Node.js, API key or Nookmark account is required. Only the optional AI organizer needs your own compatible model service.
+1. Download the CRX and open `chrome://extensions` (or `edge://extensions`).
+2. Enable Developer mode and drag the CRX onto the extension management page. If your browser permits installation, confirm Add.
+3. Open a new tab to start using Nookmark.
 
-### CRX (optional)
+Regular Chrome on Windows and macOS restricts installation of off-store CRX files. If your browser does not allow this, use the ZIP method below instead of disabling security protections. See [Chrome's distribution documentation](https://developer.chrome.com/docs/extensions/how-to/distribute).
 
-If a release includes a `.crx` package, it may be installed from the extensions page in supported browser environments. Regular Chrome on Windows and macOS restricts off-store CRX installation. Prefer the ZIP workflow rather than disabling security protections. See [Chrome's distribution documentation](https://developer.chrome.com/docs/extensions/how-to/distribute) and [Microsoft's sideloading instructions](https://learn.microsoft.com/en-us/microsoft-edge/extensions/getting-started/extension-sideloading).
+### Option 2 · Load unpacked ZIP (recommended for regular Chrome)
+
+1. Under **Assets** on [GitHub Releases](https://github.com/QuasarG/nookmark/releases/latest), download the extension ZIP (for example, `nookmark-2.4.4.zip`, **not** the automatically generated Source code ZIP). Extract it to a permanent folder.
+2. Open `chrome://extensions` (or `edge://extensions`), enable **Developer mode** and choose **Load unpacked**.
+3. Select the folder containing `manifest.json` and open a new tab. If the browser asks about the new-tab change, choose to keep it.
+
+No Node.js, API key or Nookmark account is required. Only the optional AI organizer needs your own compatible model service. See [Microsoft's sideloading instructions](https://learn.microsoft.com/en-us/microsoft-edge/extensions/getting-started/extension-sideloading).
 
 ### Updates and migration
 
 - **Edge store:** use Edge's normal extension update mechanism for published store versions.
 - **Manual ZIP / CRX:** Nookmark has no separate automatic update service. Download the new package; replace files in the existing unpacked directory and click **Reload**, or install the newer signed CRX where supported.
 - Do not uninstall the existing extension first; that may clear its local preferences and wallpaper. The store, unpacked and CRX versions may have different extension IDs and won't automatically share local settings.
-- When a release includes `SHA256SUMS.txt`, download the checksum file and the relevant packages to verify with `sha256sum -c --ignore-missing SHA256SUMS.txt`.
+- Releases provide `SHA256SUMS.txt`; download the checksum file and the relevant packages to verify with `sha256sum -c --ignore-missing SHA256SUMS.txt`.
 
 ## Features
 
