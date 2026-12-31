@@ -309,6 +309,7 @@ async function init() {
     chrome.bookmarks.getTree(),
     chrome.storage.local.get(["clickCounts", "recentClicks"]),
     loadSettings(),
+    loadWindowLayoutHint(),
   ]);
   localizeHTML();
   startClock();
@@ -866,15 +867,45 @@ function balanceColumns(heights, count, gap, pinned = [], seed = 1, base = []) {
 const LEGACY_MAX_SPAN = 3;
 
 let layoutKey = '', layoutPreference = {};
+let windowHintKey = 'nookmark-window-layout', windowLayoutHint = null;
 let layoutMap;
 
+function layoutViewport() {
+  return [innerWidth, innerHeight, grid.clientWidth, settings.density].join(':');
+}
 function currentLayoutKey() {
   // 屏幕坐标用于区分尺寸相同的显示器。窗口尺寸用 CSS 像素，与卡片拖动的单位一致。
   const { width, height, availLeft, availTop } = screen;
   return 'nookmark-card-layout:' + [
-    width, height, availLeft ?? 0, availTop ?? 0, devicePixelRatio,
-    innerWidth, innerHeight, grid.clientWidth, settings.density,
+    width, height, availLeft ?? 0, availTop ?? 0, devicePixelRatio, layoutViewport(),
   ].join(':');
+}
+// 地址栏持有焦点时，浏览器可能暂时报出另一块屏幕。只记同一窗口最近命中的键，
+// 不复制布局，也不把不同显示器上尺寸相同的窗口混在一起。
+async function loadWindowLayoutHint() {
+  try {
+    if (HAS_CHROME) {
+      const win = await chrome.windows.getCurrent();
+      windowHintKey = 'nookmark-window-layout:' + win.id;
+      windowLayoutHint = (await chrome.storage.session.get(windowHintKey))[windowHintKey];
+    } else {
+      windowLayoutHint = JSON.parse(sessionStorage.getItem(windowHintKey));
+    }
+  } catch { /* The exact local layout still works without session storage. */ }
+}
+function windowFrame() {
+  return [screenX, screenY, outerWidth, outerHeight].join(':');
+}
+async function rememberWindowLayout() {
+  if (!layoutKey || document.hidden) return;
+  try {
+    const frame = windowFrame();
+    if (windowLayoutHint?.key === layoutKey && windowLayoutHint.frame === frame) return;
+    if (!localStorage.getItem(layoutKey)) return;
+    windowLayoutHint = { key: layoutKey, frame };
+    if (HAS_CHROME) await chrome.storage.session.set({ [windowHintKey]: windowLayoutHint });
+    else sessionStorage.setItem(windowHintKey, JSON.stringify(windowLayoutHint));
+  } catch { /* Optional hint, never required to save a layout. */ }
 }
 function readLayoutPreference(key) {
   try {
@@ -900,7 +931,10 @@ function writeLayoutPreference(key, value) {
     if (Object.keys(value).length) localStorage.setItem(key, JSON.stringify(value));
     else localStorage.removeItem(key);
   } catch { featureNotice('storage_failed'); return false; }
-  if (key === layoutKey) layoutPreference = value;
+  if (key === layoutKey) {
+    layoutPreference = value;
+    rememberWindowLayout();
+  }
   return true;
 }
 function layoutSnapshot() {
@@ -1161,8 +1195,15 @@ function syncLayout() {
   if (key !== layoutKey) {
     if (resize) stopResize();
     if (drag?.active) cancelDrag();
-    layoutKey = key;
     layoutPreference = readLayoutPreference(key);
+    const hint = windowLayoutHint;
+    if (!layoutKey && !document.hasFocus() && !Object.keys(layoutPreference).length &&
+        typeof hint?.key === 'string' && hint.key.startsWith('nookmark-card-layout:') &&
+        hint.frame === windowFrame() && hint.key.endsWith(':' + layoutViewport())) {
+      layoutPreference = readLayoutPreference(hint.key);
+    }
+    layoutKey = key;
+    if (Object.keys(layoutPreference).length) rememberWindowLayout();
   }
   if (drag?.active || resize) return;
   if (!arranged) { grid.classList.add('arranged'); arranged = { cols: [], auto: true }; }
@@ -2178,7 +2219,15 @@ function bindEvents() {
   bindDrag();
   bindResize();
   window.addEventListener('resize', scheduleLayoutContext);
-  window.addEventListener('focus', refreshLayoutContext);
+  window.addEventListener('focus', () => {
+    refreshLayoutContext();
+    if (arranged) rememberWindowLayout();
+  });
+  window.addEventListener('pageshow', refreshLayoutContext);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) refreshLayoutContext();
+  });
+  requestAnimationFrame(refreshLayoutContext);
   window.addEventListener('storage', event => {
     if (undoLayout && event.key === undoLayout.key) {
       clearTimeout(undoTimer);

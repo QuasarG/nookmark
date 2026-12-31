@@ -1259,6 +1259,98 @@ test('returning to the starting width or losing capture leaves automatic width u
   await page.close();
 });
 
+test('an unfocused new tab restores the saved cards before the first click reports the right display', async t => {
+  const { page, errors } = await openPage();
+  t.after(() => page.close());
+  const positions = () => page.locator('#grid > .card').evaluateAll(cards =>
+    cards.map(c => [c.dataset.folderId, c.offsetLeft, c.offsetTop, c.offsetWidth]));
+  await resizeHandle(page, '10').press('ArrowRight');
+  const saved = await positions();
+  const stored = await page.evaluate(() => localStorage.getItem(layoutKey));
+  await page.addInitScript(() => {
+    // The address bar holds focus. The renderer initially reports the other monitor.
+    Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => false });
+    Object.defineProperty(screen, 'availLeft', { configurable: true, value: 1920 });
+    window.addEventListener('pointerdown', () => {
+      delete document.hasFocus;
+      delete screen.availLeft;
+      window.dispatchEvent(new Event('focus'));
+    }, { once: true });
+  });
+  await reload(page);
+  const before = await positions();
+  assert.equal(await page.evaluate(() => localStorage.getItem(currentLayoutKey())), null);
+  await page.mouse.click(4, 4);
+  assert.deepEqual(await positions(), saved);
+  assert.deepEqual(before, saved, 'the saved layout should already be visible before focus');
+  assert.equal(await page.evaluate(() => localStorage.getItem(layoutKey)), stored);
+  assert.deepEqual(errors, []);
+});
+
+test('returning to a visible tab restores its display layout immediately without focus or resize', async t => {
+  const { page, errors } = await openPage();
+  t.after(() => page.close());
+  await resizeHandle(page, '10').press('ArrowRight');
+  await settled(page);
+  const saved = await widthOf(page, '10');
+  await page.evaluate(() => {
+    Object.defineProperty(screen, 'availLeft', { configurable: true, value: 1920 });
+    window.dispatchEvent(new Event('focus'));
+  });
+  assert.ok(await widthOf(page, '10') < saved);
+  const restored = await page.evaluate(() => {
+    delete screen.availLeft;
+    document.dispatchEvent(new Event('visibilitychange'));
+    return grid.querySelector('[data-folder-id="10"]').getBoundingClientRect().width;
+  });
+  assert.equal(restored, saved);
+  assert.deepEqual(errors, []);
+});
+
+test('an unfocused tab in another window does not borrow a layout from an equally sized display', async t => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  t.after(() => context.close());
+  const page = await context.newPage();
+  await page.goto(base);
+  await page.waitForSelector('html[data-ready=true]');
+  const original = await widthOf(page, '10');
+  await resizeHandle(page, '10').press('ArrowRight');
+  assert.ok(await widthOf(page, '10') > original);
+  const other = await context.newPage();
+  await other.addInitScript(() => {
+    Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => false });
+    Object.defineProperty(screen, 'availLeft', { value: 1920 });
+  });
+  await other.goto(base);
+  await other.waitForSelector('html[data-ready=true]');
+  const before = await widthOf(other, '10');
+  await other.evaluate(() => {
+    delete document.hasFocus;
+    window.dispatchEvent(new Event('focus'));
+  });
+  assert.equal(await widthOf(other, '10'), original);
+  assert.equal(before, original);
+});
+
+test('unfocused startup gives an exact saved display priority over the previous window layout', async t => {
+  const { page } = await openPage();
+  t.after(() => page.close());
+  await resizeHandle(page, '10').press('ArrowRight');
+  const wide = await widthOf(page, '10');
+  await page.evaluate(() => {
+    Object.defineProperty(screen, 'availLeft', { configurable: true, value: 1920 });
+    window.dispatchEvent(new Event('focus'));
+  });
+  await resizeHandle(page, '11').press('ArrowRight');
+  assert.equal(await widthOf(page, '11'), wide);
+  await page.addInitScript(() => {
+    Object.defineProperty(document, 'hasFocus', { value: () => false });
+  });
+  await reload(page);
+  assert.equal(await widthOf(page, '10'), wide);
+  assert.ok(await widthOf(page, '11') < wide);
+});
+
 test('manual widths restore independently for same-column windows and different displays', async () => {
   const { page, errors } = await openPage();
   const first = await geometry(page);

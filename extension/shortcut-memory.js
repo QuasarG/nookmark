@@ -3,7 +3,6 @@
 function createShortcutMemory(store) {
   const key = 'shortcutMemory';
   const week = 7 * 24 * 60 * 60 * 1000;
-  const windowMs = 5 * 60 * 1000;
   const maxOpens = 160;
   const maxLinks = 8, maxScenes = 24, maxName = 32;
   const list = values => Array.isArray(values) ? values : [];
@@ -28,7 +27,7 @@ function createShortcutMemory(store) {
       if (!Number.isFinite(at) || at < now - week || at > now) continue;
       const urls = links(events[i].urls);
       if (!urls.length || urls.length > maxLinks) continue;
-      // Keep whole gestures. Trimming half a gesture could suggest a made-up sequence.
+      // Count all bookmarks in a batch equally at the activity limit.
       if (urls.length > remaining) break;
       recent.push({ at, urls });
       remaining -= urls.length;
@@ -37,36 +36,12 @@ function createShortcutMemory(store) {
   }
 
   function summarize({ scenes, events }) {
-    const counts = new Map(), patterns = new Map();
-    function observe(urls) {
-      const id = JSON.stringify(urls);
-      if (!patterns.has(id)) patterns.set(id, { urls, count: 0 });
-      patterns.get(id).count++;
-    }
-
-    // A batch is one explicit path. Single opens may span tabs, but must form
-    // a short, contiguous sequence of distinct bookmarks within five minutes.
-    const trail = [];
-    for (const { at, urls } of events) {
+    const counts = new Map();
+    for (const { urls } of events) {
       for (const url of urls) counts.set(url, (counts.get(url) || 0) + 1);
-      if (urls.length > 1) {
-        trail.length = 0;
-        observe(urls);
-        continue;
-      }
-      const url = urls[0];
-      if (trail.at(-1)?.url === url && at - trail.at(-1).at <= windowMs) continue;
-      const repeated = trail.findIndex(item => item.url === url);
-      if (repeated !== -1) trail.splice(0, repeated + 1);
-      while (trail.length && (trail.length >= maxLinks || at - trail[0].at > windowMs)) trail.shift();
-      trail.push({ at, url });
-      for (let i = 0; i < trail.length - 1; i++) observe(trail.slice(i).map(item => item.url));
     }
     const favorites = [...counts.keys()].sort((a, b) => counts.get(b) - counts.get(a));
-    const best = [...patterns.values()]
-      .filter(item => item.count >= 2 && !scenes.some(scene => item.urls.every(url => scene.urls.includes(url))))
-      .sort((a, b) => b.urls.length - a.urls.length || b.count - a.count)[0];
-    return { scenes, favorites, suggestion: best?.urls ?? null };
+    return { scenes, favorites };
   }
 
   async function access(change) {

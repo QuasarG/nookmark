@@ -161,7 +161,7 @@ test('Shift trace passes through three bookmarks once, saves, reopens, renames a
   assert.equal(await page.locator('.scene-chip').count(), 0);
 });
 
-test('repeated batches suggest a scene without saving it, and popup denial leaves manual links', async t => {
+test('repeated batches leave the home page and scene library empty even after reload', async t => {
   const page = await demo(t);
   for (let i=0; i<2; i++) {
     await page.click('#routeStart');
@@ -169,13 +169,26 @@ test('repeated batches suggest a scene without saving it, and popup denial leave
     await page.click(pill('101'));
     await page.click('#routeActions .strong');
   }
-  await page.waitForSelector('.scene-suggest');
-  assert.equal(await page.locator('.scene-chip').count(), 0);
-  await page.click('.scene-suggest');
-  await page.evaluate(() => { window.open = () => null; });
-  await page.click('.scene-row .strong');
-  assert.equal(await page.locator('#routeLineup a').count(), 2);
   assert.equal((await opened(page)).length, 4);
+  await page.waitForFunction(async () => (await chrome.storage.local.get('shortcutMemory')).shortcutMemory?.events.length === 2);
+  assert.equal(await page.locator('#sceneStrip').isVisible(), false);
+  await page.reload(); await ready(page);
+  assert.equal(await page.locator('#sceneStrip button').count(), 0);
+  await page.click('#orbitOpen');
+  await page.click('button[data-mode=scenes]');
+  assert.equal(await page.locator('.scene-row').count(), 0);
+  assert.equal(await page.locator('#orbitLibrary .scene-note').count(), 1);
+});
+
+test('blocked batch opens leave manual links', async t => {
+  const page = await demo(t);
+  await page.click('#routeStart');
+  await page.click(pill('100'));
+  await page.click(pill('101'));
+  await page.evaluate(() => { window.open = () => null; });
+  await page.click('#routeActions .strong');
+  assert.equal(await page.locator('#routeLineup a').count(), 2);
+  assert.deepEqual(await opened(page), []);
 });
 
 test('mobile image tools are local, small windows have no horizontal overflow', async t => {

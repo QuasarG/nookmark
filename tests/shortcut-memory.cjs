@@ -20,33 +20,24 @@ function fixture() {
   return { tab, data, store, advance: ms => { now += ms; } };
 }
 
-test('recognizes consecutive bookmark opens across new tabs and prefers the whole pattern', async () => {
+test('repeating a sequence across tabs only ranks individual favorites', async () => {
   const { tab, advance } = fixture();
-  assert.deepEqual(structuredClone(await tab().read()), { scenes: [], favorites: [], suggestion: null });
+  assert.deepEqual(structuredClone(await tab().read()), { scenes: [], favorites: [] });
   for (const url of [a, b, c]) await tab().remember(url);
-  assert.equal((await tab().read()).suggestion, null);
   advance(45 * minute);
   for (const url of [a, b, b, c]) await tab().remember([url]);
-  const state = structuredClone(await tab().read());
-  assert.deepEqual(state.suggestion, [a, b, c]);
-  assert.deepEqual(state.favorites, [b, a, c]);
-  assert.equal((await tab().save('Build', [a, b, c])).suggestion, null);
+  assert.deepEqual(structuredClone(await tab().read()), { scenes: [], favorites: [b, a, c] });
 });
 
-test('adjacent batches and runs separated by a pause never produce invented subgroups', async () => {
-  const { tab, advance } = fixture();
-  const m = tab();
-  await m.remember([a, b, c]);
-  await m.remember([a, b, d]);
-  for (const url of [a, b, a, b]) {
-    advance(6 * minute);
-    await m.remember(url);
-  }
-  assert.equal((await m.read()).suggestion, null);
-  const repeated = await m.remember([a, b, c, b]);
-  assert.deepEqual(structuredClone(repeated.suggestion), [a, b, c]);
-  const saved = await m.save('Launch', [a, b, c]);
-  assert.equal(saved.suggestion, null);
+test('existing repeated batches retain saved scenes and favorites without generating suggestions', async () => {
+  const { tab, data } = fixture();
+  const scenes = [{ id: 'old', name: 'Keep', urls: [d, c] }];
+  data.shortcutMemory = { scenes, events: [
+    { at: 2 * week - minute, urls: [a, b] },
+    { at: 2 * week, urls: [a, b] },
+  ] };
+  assert.deepEqual(structuredClone(await tab().read()), { scenes, favorites: [a, b] });
+  assert.deepEqual(structuredClone(await tab().remember([b, c, c])), { scenes, favorites: [b, a, c] });
 });
 
 test('recent use is bounded and expires independently of saved scenes', async () => {
@@ -61,7 +52,6 @@ test('recent use is bounded and expires independently of saved scenes', async ()
   advance(week + 1);
   const state = structuredClone(await tab().read());
   assert.deepEqual(state.favorites, []);
-  assert.equal(state.suggestion, null);
   assert.deepEqual(state.scenes[0].urls, [d, c]);
   await m.remember([c]);
   assert.equal(data.shortcutMemory.events.length, 1);
@@ -120,7 +110,7 @@ test('invalid links, embedded credentials and corrupt persisted entries stay out
   };
   const m = tab();
   assert.deepEqual(structuredClone(await m.remember(invalid)), {
-    scenes: [{ id: '1', name: 'OK', urls: [a] }], favorites: [], suggestion: null,
+    scenes: [{ id: '1', name: 'OK', urls: [a] }], favorites: [],
   });
   await assert.rejects(m.save('Nothing valid', invalid), { name: 'TypeError' });
   await assert.rejects(m.save('   ', [b]), { name: 'TypeError' });
@@ -136,7 +126,7 @@ test('rapid opens and saves serialize, and a failed write allows retry', async (
   await Promise.all([m.remember(a), m.save('Retry', [d]), m.remember(b), m.remember(a), m.remember(b)]);
   const saved = structuredClone(await m.read());
   assert.equal(saved.scenes.length, 1);
-  assert.deepEqual(saved.suggestion, [a, b]);
+  assert.deepEqual(saved.favorites, [a, b]);
 });
 
 test('length and scene caps reject excess without overwriting an existing scene', async () => {

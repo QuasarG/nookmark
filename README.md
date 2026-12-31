@@ -1,46 +1,90 @@
-![Nookmark 品牌横幅](docs/images/banner.svg)
+<p align="center">
+  <img src="docs/images/banner.svg" width="100%" alt="Nookmark · Your world, bookmarked.">
+</p>
 
 <div align="center">
 
+**收藏你的世界，从新标签页开始。**
+
+把浏览器书签变成一张可以搜索、整理和个性化的工作台。
+
 [简体中文](README.md) · [English](README.en.md)
 
-[![Release](https://img.shields.io/github/v/release/QuasarG/nookmark?style=flat-square&color=b77848)](https://github.com/QuasarG/nookmark/releases/latest)
-[![Chrome MV3](https://img.shields.io/badge/Chrome-Manifest_V3-8a9e72?style=flat-square&logo=googlechrome&logoColor=white)](manifest.json)
-[![Edge](https://img.shields.io/badge/Edge-Supported-527d96?style=flat-square)](https://learn.microsoft.com/en-us/microsoft-edge/extensions/getting-started/extension-sideloading)
-[![Vanilla JavaScript](https://img.shields.io/badge/JavaScript-Vanilla-c9a351?style=flat-square&logo=javascript&logoColor=white)](extension/newtab.js)
-[![License](https://img.shields.io/badge/License-Noncommercial_Source-927594?style=flat-square)](LICENSE)
-[![Languages](https://img.shields.io/badge/Language-中文_%2F_English-7095a4?style=flat-square)](README.en.md)
+[![Release](https://img.shields.io/github/v/release/QuasarG/nookmark?style=flat-square&color=a76139&label=release)](https://github.com/QuasarG/nookmark/releases/latest)
+[![Manifest V3](https://img.shields.io/badge/Manifest-V3-73855f?style=flat-square)](manifest.json)
+[![Desktop Chrome and Edge](https://img.shields.io/badge/Browser-Chrome%20%26%20Edge-577c86?style=flat-square)](#快速安装)
+[![Vanilla JS](https://img.shields.io/badge/Vanilla-JavaScript-c09846?style=flat-square&logo=javascript&logoColor=white)](extension/newtab.js)
+[![License: GPL-3.0-only](https://img.shields.io/badge/License-GPL--3.0--only-927594?style=flat-square)](LICENSE)
 
-[下载最新版](https://github.com/QuasarG/nookmark/releases/latest) · [快速安装](#-安装) · [使用范例](#-使用范例--examples) · [反馈问题](https://github.com/QuasarG/nookmark/issues)
+<a href="https://microsoftedge.microsoft.com/addons/detail/eecfegompjhljnoehmmoleiglhkhmdho"><img src="docs/images/install-edge.svg" width="255" alt="Microsoft Edge 扩展商店安装"></a>
+&nbsp;
+<a href="https://github.com/QuasarG/nookmark/releases/latest"><img src="docs/images/install-releases.svg" width="255" alt="GitHub Releases 手动下载 ZIP 或 CRX"></a>
+
+[快速安装](#快速安装) · [功能地图](#功能地图) · [使用指南](#使用指南) · [隐私与权限](#隐私与权限) · [反馈问题](https://github.com/QuasarG/nookmark/issues)
 
 </div>
 
-## ✨ 你的书签，值得更舒服的打开方式
+## 让每个新标签页都是你的书签工作台
 
-Nookmark 是一款支持 Chrome 与 Microsoft Edge 的桌面新标签页扩展，把真实书签整理成温暖、轻盈的卡片。找到常用链接、整理收藏、换一张喜欢的壁纸，然后从这里启程。
+Nookmark 是面向桌面 Chrome 和 Microsoft Edge 的新标签页扩展。它直接使用浏览器内已有的书签，不需要建立另一套收藏：文件夹变成轻盈的卡片、常用链接随手可达，还可以自由调整颜色、壁纸与布局。
 
-`新标签页` `书签管理` `即时搜索` `壁纸自定义` `中英双语` `暖纸面设计`
+![Nookmark 中文界面真实演示](docs/images/preview-zh.png)
 
-## 🖼️ 页面一览
+> 界面截图来自实际运行的演示书签，不包含个人书签或账户数据。
 
-![Nookmark 中文浅色页面样例](docs/images/preview-zh.png)
-
-> 截图使用通用设计、开发、阅读等演示书签。新版时钟和页面主标题使用未来荧黑，书签、文件夹和操作控件使用思源黑体。
+<table>
+<tr>
+<td width="50%" valign="top"><strong>找到链接</strong><br>即时搜索、方向键导航、置顶与近 7 天 Top 5。</td>
+<td width="50%" valign="top"><strong>快速开始</strong><br>按住空格唤起快捷环，按住 Shift 一笔连开，手动保存常用工作场景。</td>
+</tr>
+<tr>
+<td valign="top"><strong>整理而不丢失</strong><br>编辑移动、重复检查、月度清理建议及可选 AI 分类。</td>
+<td valign="top"><strong>属于自己的布局</strong><br>拖拽、自动排布、布局地图、按显示器保存及四套配色。</td>
+</tr>
+</table>
 
 <details>
-<summary>查看英文页面 · English preview</summary>
+<summary>查看英文界面 · English preview</summary>
 
 ![Nookmark English preview](docs/images/preview-en.png)
 
 </details>
 
-## 🧭 功能地图
+## 快速安装
+
+| 浏览器 | 推荐方式 |
+| :-- | :-- |
+| **Microsoft Edge** | [在 Edge Add-ons 安装](https://microsoftedge.microsoft.com/addons/detail/eecfegompjhljnoehmmoleiglhkhmdho)。已在商店上架，商店版本与 GitHub Release 可能不同。 |
+| **Google Chrome** | 暂未上架 Chrome 网上应用店。打开 [GitHub Releases](https://github.com/QuasarG/nookmark/releases/latest) 下载扩展 ZIP，按下面步骤手动加载。 |
+| **其他 Chromium 浏览器** | 可尝试相同 ZIP 加载方式，未逐一验证兼容性。 |
+
+### Chrome / Edge · 手动加载 ZIP（推荐）
+
+1. 在 [GitHub Releases](https://github.com/QuasarG/nookmark/releases/latest) 的 **Assets（资源）** 中下载扩展 ZIP（如 `nookmark-2.4.4.zip`），**不是** GitHub 自动生成的 Source code ZIP。
+2. 将文件解压到一个长期保留的文件夹。
+3. 地址栏打开 `chrome://extensions`（Edge 为 `edge://extensions`），开启 **开发者模式**，点击 **加载已解压的扩展程序**。
+4. 选择包含 `manifest.json` 的文件夹，打开新的标签页。若出现新标签页更改提示，选择保留更改即可。
+
+无需 Node.js、API Key 或 Nookmark 账号；只有使用 AI 整理时才需要配置自己的模型服务。
+
+### CRX（可选）
+
+Release 若附有 `.crx`，受支持的浏览器和发行环境可以尝试在扩展管理页面安装该签名包。普通 Windows / macOS Chrome 会限制商店外 CRX 安装；建议直接使用 ZIP，不需要关闭任何安全保护。详见 [Chrome 官方分发说明](https://developer.chrome.com/docs/extensions/how-to/distribute) 与 [Edge 官方手动安装说明](https://learn.microsoft.com/en-us/microsoft-edge/extensions/getting-started/extension-sideloading)。
+
+### 更新与迁移
+
+- **Edge 商店版：** 通过 Edge 的扩展更新机制获取商店已发布版本。
+- **手动 ZIP / CRX：** 无 Nookmark 自建自动更新服务。下载新版，ZIP 用户替换原目录内的文件后点击「重新加载」，CRX 用户在支持的环境中安装新版签名包。
+- 不要先卸载旧扩展。移除扩展可能清除本地偏好与壁纸；商店、解压版与 CRX 的扩展 ID 也可能不同，其本地设置不会自动互通。
+- Release 若提供 `SHA256SUMS.txt`，可用 `sha256sum -c --ignore-missing SHA256SUMS.txt` 核对下载文件（需先下载校验清单及相应文件）。
+
+## 功能地图
 
 | 功能 | 你可以做什么 |
 | :-- | :-- |
 | **卡片书签** | 按文件夹浏览书签，展开子文件夹，记住折叠状态；隐藏暂时不用的文件夹 |
 | **快捷环** | 按住空格或长按页面空白处，让常用书签来到手边。粘贴报错、文字、网址或图片，可以切换到相应工具 |
-| **一笔连开** | 按住 Shift 划过多个书签，按顺序打开或存成场景。重复使用的组合会出现在保存建议中 |
+| **一笔连开** | 按住 Shift 划过多个书签，按顺序打开或手动存成场景 |
 | **即时搜索** | 方向键选择建议，回车打开。结果每批显示 60 条，点击「显示更多书签」继续查看。无匹配时回车搜索网页 |
 | **网页搜索** | Google、Bing、百度、DuckDuckGo、搜狗、360 搜索；提示中展示对应引擎图标 |
 | **置顶与 Top 5** | 把重要链接放进固定区域，查看从本页面点击的近 7 天 Top 5 |
@@ -59,35 +103,7 @@ Nookmark 是一款支持 Chrome 与 Microsoft Edge 的桌面新标签页扩展�
 
 **编辑、移动、删除书签和应用 AI 整理方案都会更改当前浏览器的真实书签。** 如需备份，请先从浏览器的书签管理器导出书签。调整卡片位置、置顶链接和点击统计不会改变浏览器书签栏的顺序。
 
-## 📦 安装
-
-前往 **[Releases](https://github.com/QuasarG/nookmark/releases/latest)** 下载。`nookmark.crx` 为签名安装包，`nookmark.zip` 为扩展文件压缩包。
-
-### 方式一：ZIP 加载 · Chrome / Edge 桌面版
-
-1. 下载并解压 `nookmark.zip`，保留解压后的文件夹。
-2. Chrome 打开 `chrome://extensions`；Edge 打开 `edge://extensions`。开启「开发者模式」。
-3. 点击「加载已解压的扩展程序」，选择含有 `manifest.json` 的文件夹。
-4. 打开一个新标签页。
-
-### 方式二：CRX 安装 · Linux Chrome
-
-1. 下载 `nookmark.crx`。
-2. 打开 `chrome://extensions`，开启「开发者模式」。
-3. 把 CRX 拖入扩展页面，确认添加。
-
-Windows、macOS 的普通 Chrome 对商店外 CRX 有限制，推荐使用 ZIP 加载方式。详见 [Chrome 官方分发说明](https://developer.chrome.com/docs/extensions/how-to/distribute)。
-
-Edge 推荐使用上面的 ZIP 加载方式，详见 [Microsoft 官方安装说明](https://learn.microsoft.com/en-us/microsoft-edge/extensions/getting-started/extension-sideloading)。
-
-### 更新与首次迁移
-
-- ZIP 版本：用新版文件替换原目录中的扩展文件，然后在扩展管理页面点击「重新加载」。
-- CRX 版本：安装新版本的 CRX；官方包复用同一签名密钥，保持扩展 ID。
-- 开发版与 CRX 版可能使用不同 ID，置顶、布局等扩展设置不会自动迁移。
-- 当前没有自动更新服务。移除扩展可能清除它的本地设置与壁纸，更新时请保留原安装。
-
-## ⌨️ 使用范例 · Examples
+## 使用指南
 
 ### 01 / 找到链接 · Find a bookmark
 
@@ -132,7 +148,7 @@ Right-click a bookmark to edit, move or delete it. Pressing `Delete` on a focuse
 
 ### 06 / 快捷环与一笔连开 · Orbit & Trace
 
-打开 [本地演示](extension/newtab.html?demo=orbit) 即可试用示例报错。也可以打开本地 `extension/newtab.html`，点击 **快捷环 → 试试一段报错**。演示只使用样例书签。已安装扩展时，请先点击页面空白处，把键盘焦点从浏览器地址栏移回页面。
+将项目下载到本地后，用浏览器打开 `extension/newtab.html?demo=orbit` 即可试用示例报错。也可以打开本地 `extension/newtab.html`，点击 **快捷环 → 试试一段报错**。演示只使用样例书签。已安装扩展时，请先点击页面空白处，把键盘焦点从浏览器地址栏移回页面。
 
 ![划过 ChatGPT、GitHub 和 Stack Overflow 后，在底部核对发送目标](docs/images/orbit-example.png)
 
@@ -144,6 +160,10 @@ Right-click a bookmark to edit, move or delete it. Pressing `Delete` on a focuse
 ### 07 / AI 整理 · AI organizer
 
 在已安装的扩展侧栏打开 **AI 整理 → 接口设置**，填写兼容 OpenAI Chat Completions 的 Base URL、模型名称和 API Key。**测试连接**只发固定短句，不发送书签，也不保存设置。测试通过后点 **保存设置**。本地演示只用预设建议，不接收密钥。
+
+![AI 整理本地演示，预览建议路径后再核对](docs/images/organizer-demo.png)
+
+> 上图为本地演示预设建议，并非实际模型调用结果。
 
 - **全量整理**　选择分析范围，核对接口和书签数量后点「生成方案」。可在预览中逐项修改目标路径，最多四级子文件夹。勾选要移动的书签，再次确认后才会执行。
 - **新收藏**　「自动整理新收藏」默认关闭。在接口设置中开启并保存后，扩展会等待约 30 秒再分析新收藏。模型给出的置信度达到 90% 且有明确目标时，扩展可自动建文件夹并移动书签。其余建议留待确认。下次打开新标签页可查看提示和撤销。
@@ -170,19 +190,19 @@ Right-click a bookmark to edit, move or delete it. Pressing `Delete` on a focuse
 | **动效** | 渐变菜单、拖拽弹簧反馈、时钟滚动，并适配减少动态效果偏好 |
 | **个性化** | 纯色、晨光 / 林间 / 暮色渐变、本地壁纸与透明卡片 |
 
-Logo 为项目内的 [SVG 标识](extension/assets/logo.svg)，文档横幅位于 [docs/images/banner.svg](docs/images/banner.svg)。两张样例图均由实际页面生成。
+Logo 为项目内的 [SVG 标识](extension/assets/logo.svg)，文档横幅位于 [docs/images/banner.svg](docs/images/banner.svg)。样例图均由实际页面使用演示书签生成；页首横幅为品牌插图。
 
-## 🔒 数据与权限
+## 隐私与权限
 
-Nookmark 没有独立后端，不会把你的壁纸上传到项目服务器。
+Nookmark 无需账号，没有独立书签服务器，也没有项目方的统计埋点。壁纸、布局等由扩展保存在本机；书签和部分偏好可能按浏览器自身设置同步。详见 [Edge 隐私政策](docs/EDGE-PRIVACY.md)。
 
-**AI 整理**直接请求你指定的接口，可能产生费用。生成方案或自动整理新收藏时，扩展会发送书签标题、域名、标题中的标签（如 `#设计`、`【开发】`）及文件夹名，范围可能包括已隐藏的文件夹。不发送网址路径、查询参数、片段或网页正文。请确认服务商可信，再授权访问。
+**AI 整理**直接请求你指定的接口，可能产生费用。生成方案或自动整理新收藏时，扩展会发送书签标题、域名、标题中的标签（如 `#设计`、`【开发】`）及文件夹名，范围可能包括已隐藏的文件夹。不会将网址路径、查询参数、片段或网页正文作为单独字段发送；书签标题、标签及文件夹名仍可能包含敏感信息。请确认服务商可信，并核对整理范围后再授权。
 
 **书签新陈代谢**在本机保留本月候选、保留决定及网址最近一次点击的时间，超过 30 天的点击时间会在下次处理时清理。关闭提醒后，仍会统计本机点击，方便手动查看。
 
 快捷环不主动读取剪贴板。确认传递后，内容可能出现在目标网址和浏览记录中。发送前请自行检查隐私信息。第三方网站是否自动填入问题取决于该站的支持情况。若预览页的多标签被拦截，可逐个点击保留的链接。
 
-场景保存在本机，记录的是保存时的网站地址。组合建议只参考通过本页打开的网页书签，使用近 7 天、最多 160 次打开记录，过期数据在下次写入时清理。连续操作按 5 分钟窗口判断，组合重复两次才建议保存。粘贴的原文和工具生成的查询不会加入这份记录。
+场景由你手动保存，网址保存在本机。快捷环根据近 7 天内通过本页打开书签的记录为常用书签排序，最多保留 160 次，过期记录在下次写入时清理。粘贴的原文和工具生成的查询不会加入这份记录。
 
 | 内容 / 权限 | 用途 |
 | :-- | :-- |
@@ -196,7 +216,7 @@ Nookmark 没有独立后端，不会把你的壁纸上传到项目服务器。
 
 Top 5 统计的是通过 Nookmark 打开的链接，不是全浏览器历史。打开书签、网页搜索会访问对应网站；书签图标只从浏览器本地缓存读取，缓存未命中或预览时显示文字。搜索引擎提示图标已内置，可离线显示。
 
-## 🛠️ 开发与验证
+## 开发与验证
 
 原生 HTML / CSS / JavaScript，Manifest V3，无需构建页面。
 
@@ -226,17 +246,19 @@ CHROME_BIN=/path/to/chrome npm test
 
 测试覆盖搜索引擎图标、壁纸与模块持久化、折叠状态、书签编辑移动、重复检查和撤销、窄屏、拖拽与自动排布、宽卡片与限高、调宽把手。使用独立浏览器配置和演示书签。
 
-### 打包 CRX / ZIP
+### 自行打包 CRX / ZIP
 
-需要 Python 3、Chrome 和 esbuild（由上面的 `npm install` 安装）。打包会覆盖 dist 下的同名安装包。
+需要 Python 3 和 esbuild（由上面的 `npm install` 安装）。默认打包还需要 Chrome 用于签名并生成 CRX；`--zip-only` 只生成 ZIP。打包会覆盖 dist 下的同名安装包。
 
 ```bash
 python scripts/package.py
+# 只需要 ZIP：不需要 Chrome 或签名密钥
+python scripts/package.py --zip-only
 # 手动指定 Chrome：
 CHROME_BIN=/path/to/chrome python scripts/package.py
 ```
 
-- 生成 `dist/nookmark.crx` 与 `dist/nookmark.zip`，包含运行文件、字体及许可证。
+- 默认生成 `dist/nookmark.crx` 与 `dist/nookmark.zip`，仅 ZIP 模式生成 `dist/nookmark.zip`。包含运行文件、字体及许可证。
 - 签名密钥存放在 `.extension-signing/nookmark.pem`，仅本地保存，不进入 Git 或安装包。
 - 保留同一密钥，才能保持你打包的 CRX 扩展 ID；自己的密钥会产生不同于官方包的 ID。
 - 文档、样例图、测试与开发文件不进入安装包。
@@ -254,7 +276,7 @@ nookmark/
 │   ├── layout-map.js / css  # 布局地图与编辑历史
 │   ├── orbit.js / css / orbit-gestures.js  # 快捷环与轨迹
 │   ├── intent-tools.js / intent-image.js  # 内容与图片工具
-│   ├── shortcut-memory.js   # 场景与本地推荐
+│   ├── shortcut-memory.js   # 手动保存的场景与常用书签排序
 │   ├── assets/              # Logo、图标与搜索引擎标识
 │   └── fonts/               # 内置字体与 OFL 授权
 ├── docs/                    # 样例图与第三方声明
@@ -263,13 +285,21 @@ nookmark/
 └── dist/                    # 本地安装包（不进入 Git）
 ```
 
-## 📄 授权与致谢
+## 欢迎贡献
 
-项目采用 **[Nookmark 非商业源码许可](LICENSE)**：
+欢迎通过 [Issues](https://github.com/QuasarG/nookmark/issues) 提交反馈、复现步骤或功能建议，也欢迎 [Pull Requests](https://github.com/QuasarG/nookmark/pulls)。
 
-- 允许非商业使用、修改和分发；分发须保留授权并提供对应的可编辑源码。
-- 未经权利人书面许可，禁止商业利用、闭源分发，以及上传本项目或衍生版本到任何扩展 / 应用商店。
-- 这是带用途限制的 **源码可见许可**，不属于 OSI 标准开源许可。完整条款以 `LICENSE` 为准。
+- 先阅读安装、开发与测试说明；提交变更前运行 `npm run check` 和 `npm test`。
+- 报告问题时请注明浏览器、扩展版本和复现步骤，并使用匿名示例；不要上传真实书签、API Key 或私人信息。
+- 贡献应与本项目 GPL-3.0-only 许可兼容。第三方素材请注明独立授权来源。
+
+## 授权与致谢
+
+项目采用 **[GNU General Public License v3.0 only（GPL-3.0-only）](LICENSE)** 开源许可证。
+
+- 可以使用、学习、修改及分发本项目，包括商业使用。
+- 分发受 GPL 约束的程序或衍生作品时，须按照 GPLv3 条款提供对应源码、保留相关版权与许可声明，并给予接收者相同的许可权利。
+- 项目名称与第三方标识不应被用于冒充官方发布。第三方资源遵循其各自的授权；完整法律条款以 `LICENSE` 及第三方声明为准。
 
 **字体独立采用 OFL 1.1。** 未来荧黑来自 [Project Wêlai](https://github.com/welai/glow-sans)，思源黑体来自 [Adobe](https://github.com/adobe-fonts/source-han-sans)。字体及授权随扩展离线提供。思源黑体子集在包内命名为 Nookmark Sans，生僻字使用系统后备字体。搜索引擎标识归各自权利人所有。详见 [第三方声明](docs/THIRD_PARTY_NOTICES.md)。
 
@@ -277,7 +307,7 @@ nookmark/
 
 <div align="center">
 
-**Nookmark · 收藏你的世界，从这里启程。**
+**Nookmark · 收藏你的世界，从新标签页开始。**
 
 [下载](https://github.com/QuasarG/nookmark/releases/latest) · [English](README.en.md) · [反馈](https://github.com/QuasarG/nookmark/issues)
 

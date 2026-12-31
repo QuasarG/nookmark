@@ -6,7 +6,7 @@
   gap: 9px;
 }
 .top-tools { justify-self: end; }
-#orbitOpen, #routeStart, .scene-chip, .scene-suggest, .orbit-button, .orbit-chip {
+#orbitOpen, #routeStart, .scene-chip, .orbit-button, .orbit-chip {
   border: 1px solid var(--line);
   background: var(--bg-surface);
   color: var(--text-2);
@@ -39,7 +39,6 @@
 #sceneStrip { flex-wrap: wrap; margin: -10px 0 26px; }
 #sceneStrip button { max-width: min(220px, 100%); min-height: 34px; overflow: hidden; text-overflow: ellipsis; }
 .scene-chip small { color: var(--accent); }
-.scene-suggest { border-style: dashed; color: var(--accent); }
 #orbitOpen:hover, #routeStart:is(:hover,[aria-pressed=true]), #sceneStrip button:hover,
 .orbit-button:is(:hover,[aria-pressed=true]), .orbit-chip:hover { border-color: var(--accent); color: var(--accent); }
 .orbit-button.strong, .orbit-button.strong:hover { background: var(--accent); color: var(--bg-surface); border-color: var(--accent); }

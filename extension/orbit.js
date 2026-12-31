@@ -22,7 +22,7 @@ function bindOrbit() {
   const memory = createShortcutMemory(chrome.storage.local);
   const tr = (cn, en) => settings.lang === 'zh' ? cn : en;
   const example = "TypeError: Cannot read properties of undefined (reading 'map')";
-  let history = { scenes: [], favorites: [], suggestion: null };
+  let history = { scenes: [], favorites: [] };
   let mode, items = [], links = [], selected = [], page = 0, sticky = false;
   let photo, generation = 0, anchor, hoverTimer, savePending = false, launching = false;
   const make = (tag, css, label) => {
@@ -86,11 +86,6 @@ function bindOrbit() {
   function learn(urls) {
     return memory.remember(urls.filter(url => urlMap.has(url))).then(setHistory).catch(() => featureNotice('storage_failed'));
   }
-  function suggestionForPage() {
-    if (!history.suggestion) return null;
-    const visible = new Set(searchPool().map(({ b }) => b.url));
-    return history.suggestion.every(url => visible.has(url)) ? history.suggestion : null;
-  }
   function drawStrip() {
     strip.replaceChildren();
     for (const scene of history.scenes.slice(-4).reverse()) {
@@ -99,20 +94,10 @@ function bindOrbit() {
       chip.append(make('small', '', scene.urls.length));
       strip.append(chip);
     }
-    if (suggestionForPage()) {
-      const hint = button(tr('经常一起打开 · 存为场景', 'Often opened together · Save'), () => show('scenes'), 'scene-suggest');
-      hint.title = history.suggestion.map(url => bookmark(url).label).join(' → ');
-      strip.append(hint);
-    }
     strip.hidden = !strip.childElementCount;
   }
   function showLibrary() {
     library.replaceChildren(make('h2', 'display', t('orbit_scenes')));
-    const suggestion = suggestionForPage();
-    if (suggestion) {
-      library.append(make('p', 'scene-note', tr('你经常一起打开这些书签，要存成场景吗？', 'You open these together. Save them as a scene?')));
-      sceneRow({ name: tr('常用组合', 'Suggested'), urls: suggestion });
-    }
     for (const scene of history.scenes.slice().reverse()) sceneRow(scene);
     if (!history.scenes.length) {
       library.append(make('p', 'scene-note', tr('按住 Shift 划过首页上的多个书签，松手后就能为这条路线命名。', 'Hold Shift and sweep over bookmarks on the page. Release to name your scene.')));
@@ -125,12 +110,12 @@ function bindOrbit() {
     info.append(make('strong', '', name), make('p', '', list.map(x => x.label).join(' → ')));
     info.title = urls.join('\n');
     row.append(info, button(tr('打开', 'Open'), () => launch(list), 'orbit-button strong'));
-    row.append(button(id ? tr('改名', 'Rename') : tr('保存', 'Save'), () => {
+    row.append(button(tr('改名', 'Rename'), () => {
       selected = list;
       renderTray();
-      saveForm(id ? { id, name } : undefined);
+      saveForm({ id, name });
     }));
-    if (id) row.append(button(tr('移除', 'Remove'), async e => {
+    row.append(button(tr('移除', 'Remove'), async e => {
       const el = e.currentTarget;
       if (!el.dataset.confirm) {
         el.dataset.confirm = 'yes';

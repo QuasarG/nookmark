@@ -1,0 +1,26 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const repo = process.env.NOOKMARK_TEST_ROOT || path.resolve(__dirname, '..');
+test('ZIP-only packaging works without Chrome or a signing key and excludes signing files', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nookmark-packaging-test-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  for (const dir of ['scripts','docs','extension']) fs.mkdirSync(path.join(root,dir));
+  fs.copyFileSync(path.join(repo,'scripts','package.py'),path.join(root,'scripts','package.py'));
+  fs.writeFileSync(path.join(root,'LICENSE'),'test license');
+  fs.writeFileSync(path.join(root,'docs','THIRD_PARTY_NOTICES.md'),'test notices');
+  fs.writeFileSync(path.join(root,'manifest.json'),JSON.stringify({manifest_version:3,name:'Test',version:'1.0.0'}));
+  fs.writeFileSync(path.join(root,'extension','hello.js'),'function testName(){ return 42; }');
+  const env = {...process.env,CHROME_BIN:path.join(root,'definitely-not-chrome'),PATH:path.join(repo,'node_modules','.bin')+path.delimiter+process.env.PATH};
+  const result=spawnSync('python3',[path.join(root,'scripts','package.py'),'--zip-only'],{encoding:'utf8',env});
+  assert.equal(result.status,0,result.stderr||result.stdout);
+  assert.ok(fs.existsSync(path.join(root,'dist','nookmark.zip')));
+  assert.equal(fs.existsSync(path.join(root,'.extension-signing')),false,'ZIP-only mode must not create signing folder');
+  assert.equal(fs.existsSync(path.join(root,'dist','nookmark.crx')),false);
+  const z=spawnSync('python3',['-c','import json,sys,zipfile;print(json.dumps(sorted(zipfile.ZipFile(sys.argv[1]).namelist())))',path.join(root,'dist','nookmark.zip')],{encoding:'utf8'});
+  assert.equal(z.status,0,z.stderr);
+  assert.deepEqual(JSON.parse(z.stdout),['LICENSE','docs/THIRD_PARTY_NOTICES.md','extension/hello.js','manifest.json']);
+});

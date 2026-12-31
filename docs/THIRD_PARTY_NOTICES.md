@@ -1,5 +1,14 @@
 # Third-party notices
 
+## Nookmark original work
+
+Copyright (c) 2026 QuasarG. Nookmark’s original source code and documentation
+are distributed under the **GNU General Public License v3.0 only (GPL-3.0-only)**;
+see the root `LICENSE`. Original artwork follows the same license unless otherwise
+identified. The independent fonts and third-party identifiers below retain their
+own licenses or trademark rights. The corresponding editable source for an
+official release is available in the matching GitHub release tag.
+
 ## Glow Sans SC / 未来荧黑
 
 - File: `extension/fonts/glow-sans-sc-extrabold.woff2`
