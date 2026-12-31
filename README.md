@@ -55,10 +55,10 @@ Nookmark 是面向桌面 Chrome 和 Microsoft Edge 的新标签页扩展。它�
 | 浏览器 | 推荐方式 |
 | :-- | :-- |
 | **Microsoft Edge** | [在 Edge Add-ons 安装](https://microsoftedge.microsoft.com/addons/detail/eecfegompjhljnoehmmoleiglhkhmdho)。已在商店上架，商店版本与 GitHub Release 可能不同。 |
-| **Google Chrome** | 暂未上架 Chrome 网上应用店。[GitHub Releases](https://github.com/QuasarG/nookmark/releases/latest) 提供签名 CRX 和 ZIP 两种安装包；普通 Chrome 推荐手动加载 ZIP。 |
+| **Google Chrome** | 暂未上架 Chrome 网上应用店。[GitHub Releases](https://github.com/QuasarG/nookmark/releases/latest) 提供签名 CRX（推荐）和 ZIP 两种安装包；CRX 安装受限时使用 ZIP。 |
 | **其他 Chromium 浏览器** | 可尝试相同 ZIP 加载方式，未逐一验证兼容性。 |
 
-### 方式一 · 签名 CRX（支持商店外安装的浏览器）
+### 方式一 · 签名 CRX（推荐）
 
 [GitHub Releases](https://github.com/QuasarG/nookmark/releases/latest) **提供签名 CRX 安装包**（如 `nookmark-2.4.4.crx`），无需解压。
 
@@ -68,7 +68,7 @@ Nookmark 是面向桌面 Chrome 和 Microsoft Edge 的新标签页扩展。它�
 
 普通 Windows / macOS Chrome 会限制商店外 CRX 安装。如果浏览器不允许添加，请直接使用下面的 ZIP 方式，不需要关闭安全保护。详见 [Chrome 官方分发说明](https://developer.chrome.com/docs/extensions/how-to/distribute)。
 
-### 方式二 · 手动加载 ZIP（推荐，Chrome 通用）
+### 方式二 · 手动加载 ZIP（备选）
 
 1. 在 [GitHub Releases](https://github.com/QuasarG/nookmark/releases/latest) 的 **Assets（资源）** 中下载扩展 ZIP（如 `nookmark-2.4.4.zip`，**不是** Source code ZIP），解压到长期保留的文件夹。
 2. 打开 `chrome://extensions`（Edge 为 `edge://extensions`），开启 **开发者模式**，点击 **加载已解压的扩展程序**。

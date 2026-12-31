@@ -55,10 +55,10 @@ Nookmark replaces the desktop Chrome and Microsoft Edge new tab with a workspace
 | Browser | Recommended installation |
 | :-- | :-- |
 | **Microsoft Edge** | [Install from Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/eecfegompjhljnoehmmoleiglhkhmdho). The store listing is published; its version may differ from GitHub Releases. |
-| **Google Chrome** | Not currently listed in the Chrome Web Store. [GitHub Releases](https://github.com/QuasarG/nookmark/releases/latest) provides signed CRX and ZIP packages. For regular Chrome, the unpacked ZIP method is recommended. |
+| **Google Chrome** | Not currently listed in the Chrome Web Store. [GitHub Releases](https://github.com/QuasarG/nookmark/releases/latest) provides a signed CRX package (recommended) and a ZIP package as a fallback where CRX installation is restricted. |
 | **Other Chromium browsers** | Try the same ZIP workflow; individual compatibility has not been verified. |
 
-### Option 1 · Signed CRX (supported environments)
+### Option 1 · Signed CRX (recommended)
 
 [GitHub Releases](https://github.com/QuasarG/nookmark/releases/latest) **provides a signed CRX package** (for example, `nookmark-2.4.4.crx`), with no extraction needed.
 
@@ -68,7 +68,7 @@ Nookmark replaces the desktop Chrome and Microsoft Edge new tab with a workspace
 
 Regular Chrome on Windows and macOS restricts installation of off-store CRX files. If your browser does not allow this, use the ZIP method below instead of disabling security protections. See [Chrome's distribution documentation](https://developer.chrome.com/docs/extensions/how-to/distribute).
 
-### Option 2 · Load unpacked ZIP (recommended for regular Chrome)
+### Option 2 · Load unpacked ZIP (fallback)
 
 1. Under **Assets** on [GitHub Releases](https://github.com/QuasarG/nookmark/releases/latest), download the extension ZIP (for example, `nookmark-2.4.4.zip`, **not** the automatically generated Source code ZIP). Extract it to a permanent folder.
 2. Open `chrome://extensions` (or `edge://extensions`), enable **Developer mode** and choose **Load unpacked**.
